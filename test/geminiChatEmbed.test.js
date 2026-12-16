@@ -29,6 +29,7 @@ describe("renderGeminiChatEmbed — UI (prettify pass)", () => {
     expect(html).not.toContain("innerHTML");
     expect(html).toContain("textContent");
     expect(html).toContain("window.callAmplenotePlugin");
+    expect(html).toContain("Promise.resolve().then");
   });
 
   it("uses descriptive element variable names (regression: q/m rename)", () => {
@@ -57,6 +58,13 @@ describe("handleOpenGeminiChat — Happy Path + Edge Cases", () => {
     };
     await handleOpenGeminiChat(app);
     expect(app.alert.mock.calls[0][0]).toContain("not available on this client");
+
+    const undefinedApp = {
+      openSidebarEmbed: jest.fn().mockResolvedValue(undefined),
+      alert: jest.fn().mockResolvedValue(undefined)
+    };
+    await handleOpenGeminiChat(undefinedApp);
+    expect(undefinedApp.alert.mock.calls[0][0]).toContain("not available on this client");
   });
 
   it("alerts instead of throwing when opening fails", async () => {

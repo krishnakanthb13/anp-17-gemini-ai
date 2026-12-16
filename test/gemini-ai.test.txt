@@ -1,50 +1,48 @@
 Test Report — Gemini AI (anp-17-gemini-ai)
-Date: 2026-12-15
+Date: 2026-12-16
 Runner: Jest (node env, ESM via --experimental-vm-modules), all network/app calls mocked
 
 +------------------------+------------------------------------------+
 | Total test suites      | 22 passed                                |
-| Total tests            | 200                                        |
-| Passed                 | 200                                        |
-| Failed                 | 0                                          |
-| Skipped                | 0                                          |
-| Confidence Score       | 8/10                                       |
-| Regression Coverage    | Yes                                        |
+| Total tests            | 252                                      |
+| Passed                 | 252                                      |
+| Failed                 | 0                                        |
+| Skipped                | 0                                        |
+| Confidence Score       | 8/10                                     |
+| Regression Coverage    | Yes                                      |
 +------------------------+------------------------------------------+
 
 Suite breakdown (passed/total):
   gemini-ai.test.js ............ 8/8    entry shape, renderEmbed, validateSettings entry
-  constants.test.js ............ 14/14  model catalog (legacy filter, Gemma 4), prompt constants
-  markdown.test.js ............. 9/9    cleanMarkdown, footnote merge
-  promptBuilder.test.js ........ 13/13  prompt builders, sandwich guard regression
-  responseFilename.test.js ..... 3/3
-  webText.test.js .............. 8/8    HTML strip (regex path), truncate
-  scheduling.test.js ........... 14/14  heuristic slots, Gemini-output validation
-  geminiClient.test.js ......... 14/14  REST client (mocked fetch): text/JSON/grounded/retry/errors
-  amplenoteApi.test.js ......... 11/11  settings access, alerts, save-response branches
-  webFetch.test.js ............. 15/15  URL predicates, fetch routing, caps, base64
-  selectedText.test.js ......... 7/7    Replace/Copy/NewNote/cancel/dismiss (regressions)
-  insertPrompt.test.js ......... 5/5    Insert return value, footer defaults (regressions)
-  noteHandlers.test.js ......... 6/6    note analysis cleaning, multi-note order/no-undefined (regression)
-  generalAndGrounding.test.js .. 9/9    presets, re-run link, grounding fields/object (regressions)
-  taskHandlers.test.js ......... 6/6    task link-back, eventOption load/guard
-  imageAndLink.test.js ......... 8/8    vision inlineData + OCR fallback, page fetch + footnote
-  noteNameTag.test.js .......... 5/5    name/tag apply, name-list prompt, parse-failure guard
-  dailyJotPlan.test.js ......... 6/6    Jot insert, new-note link uuid (regression), missing-uuid guard
-  suggestHandlers.test.js ...... 12/12  scheduling check/run/fallback, target-note ranking + cache
-  linkTarget.test.js ........... 11/11  preset parsing/sanitization, validateSettings
-  pluginCall.test.js ........... 9/9    caller allowlist, prompt cap, rate limiter, embed wrap
-  geminiChatEmbed.test.js ...... 7/7    embed HTML, hover/rename (prettify), opener fallbacks
+  constants.test.js ............ 15/15  model catalog, capability filter, prompt constants
+  markdown.test.js ............. 12/12  cleanMarkdown (+null), footnote merge (+trailing sections)
+  promptBuilder.test.js ........ 15/15  prompt builders, capability filter, sandwich guard regression
+  responseFilename.test.js ..... 5/5    UTC-consistent filename, zero-pad, invalid-date fallback
+  webText.test.js .............. 9/9    HTML strip (regex path), numeric entities, truncate
+  scheduling.test.js ........... 19/19  heuristic slots/deadlines, Gemini-output validation regressions
+  geminiClient.test.js ......... 18/18  REST client (mocked fetch): text/JSON/grounded/retry/errors/timeout
+  amplenoteApi.test.js ......... 13/13  settings access, alerts (rejection-safe), save-response branches
+  webFetch.test.js ............. 21/21  URL predicates (+bypass regressions), fetch routing, caps, mime/base64
+  selectedText.test.js ......... 8/8    Replace/Copy/NewNote/cancel/dismiss + rejection guards
+  insertPrompt.test.js ......... 6/6    Insert return value, footer defaults, rejection guard
+  noteHandlers.test.js ......... 7/7    note cleaning, multi-note order/no-undefined, empty selection
+  generalAndGrounding.test.js .. 14/14  presets/rerun link, grounding fields, capability filter, blank input
+  taskHandlers.test.js ......... 7/7    task link-back (re-fetch), eventOption load/guard, warnings
+  imageAndLink.test.js ......... 10/10  vision inlineData + OCR fallback, page fetch, invalid URL, null fields
+  noteNameTag.test.js .......... 10/10  name/tag apply, content modes, Keep/Keep, scalar decide, guards
+  dailyJotPlan.test.js ......... 7/7    Jot insert (newline/atEnd), new-note link uuid, string handle
+  suggestHandlers.test.js ...... 14/14  scheduling check/run/partial merge, target-note ranking + cache
+  linkTarget.test.js ........... 15/15  preset parsing/sanitization, allowlists, optional fields, validateSettings
+  pluginCall.test.js ........... 12/12  caller allowlist, limits, model fallback, systemInstruction cap
+  geminiChatEmbed.test.js ...... 7/7    embed HTML, promise-wrapped host call, opener fallbacks
 
 Notes:
-- First run: 195/200. Failures were 3 wrong test expectations (markdown blank-line
-  stripping is by design; task link format; a bogus filename assertion) and 2 genuine
-  source nits found by the new tests and fixed in source (disclosed):
-  * lib/api/webFetch.js: mimeTypeFromUrl returned undefined (not null) for unmapped
-    extensions -> now `|| null`, honoring its string|null contract.
-  * lib/utils/scheduling.js: taskDurationSec treated startAt=0 as unset (falsy guard)
-    -> now nullish check.
-- No live Amplenote/Gemini integration tests: all app.* and network calls are mocked.
-  Embed page script is asserted as a string, not executed in a browser.
+- Audit pass 2026-12-16 added 52 regression tests covering every fix in ds.md
+  (status section). No live Amplenote/Gemini integration tests: all app.* and network
+  calls are mocked. Embed page script is asserted as a string, not executed in a browser.
+- Initial failures in this pass were expected-contract updates (UTC filename,
+  insertNoteContent, daily-jot atEnd/newline, combined noteNameTag alert, partial
+  Gemini scheduling merge; fixed in tests) — no source regressions.
+- ESLint clean; bundle rebuilt via node esbuild.js 17.
 - Raw execution log: gemini-ai.test.log (same folder).
 - Re-run: $env:NODE_OPTIONS="--experimental-vm-modules"; npx jest "anp-17-gemini-ai/test" --verbose
