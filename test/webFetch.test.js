@@ -59,14 +59,17 @@ describe("mime helpers — Happy Path + Edge Cases", () => {
     expect(mimeTypeFromUrl("https://x/img.PNG?w=100")).toBe("image/png");
     expect(mimeTypeFromUrl("https://x/a.jpeg")).toBe("image/jpeg");
     expect(mimeTypeFromUrl("https://x/a.svg")).toBeNull();
+    expect(mimeTypeFromUrl("https://x/a.avif")).toBeNull();
     expect(mimeTypeFromUrl("https://x/noext")).toBeNull();
   });
 
   it("isSupportedImageMimeType accepts vision types, rejects svg/heic", () => {
     expect(isSupportedImageMimeType("image/png")).toBe(true);
     expect(isSupportedImageMimeType("image/jpeg; charset=binary")).toBe(true);
+    expect(isSupportedImageMimeType("image/jpg")).toBe(true);
     expect(isSupportedImageMimeType("image/webp")).toBe(true);
     expect(isSupportedImageMimeType("image/svg+xml")).toBe(false);
+    expect(isSupportedImageMimeType("image/avif")).toBe(false);
     expect(isSupportedImageMimeType(null)).toBe(false);
   });
 
@@ -154,5 +157,85 @@ describe("fetchImageBytesAsBase64 — Happy Path + Edge Cases", () => {
       arrayBuffer: async () => new globalThis.TextEncoder().encode("<svg/>").buffer
     });
     expect(await fetchImageBytesAsBase64("https://example.com/x.svg")).toBeNull();
+  });
+
+  it("falls back to the URL extension when the server sends application/octet-stream", async () => {
+    const png = new Uint8Array([137, 80, 78, 71]).buffer;
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true, status: 200,
+      headers: { get: (n) => n.toLowerCase() === "content-type" ? "application/octet-stream" : null },
+      arrayBuffer: async () => png
+    });
+    const out = await fetchImageBytesAsBase64("https://bucket.example.com/pic.png");
+    expect(out).not.toBeNull();
+    expect(out.mimeType).toBe("image/png");
+  });
+
+  it("sniffs the image type from magic bytes and rejects HTML bodies", async () => {
+    const png = new Uint8Array([137, 80, 78, 71]).buffer;
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true, status: 200,
+      headers: { get: (n) => n.toLowerCase() === "content-type" ? "application/octet-stream" : null },
+      arrayBuffer: async () => png
+    });
+    expect((await fetchImageBytesAsBase64("https://example.com/noext")).mimeType).toBe("image/png");
+
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true, status: 200,
+      headers: { get: (n) => n.toLowerCase() === "content-type" ? "text/html" : null },
+      arrayBuffer: async () => new globalThis.TextEncoder().encode("<html>nope</html>").buffer
+    });
+    expect(await fetchImageBytesAsBase64("https://example.com/fake.png")).toBeNull();
+  });
+
+  it("accepts image/jpg headers as JPEG", async () => {
+    const jpg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]).buffer;
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true, status: 200,
+      headers: { get: (n) => n.toLowerCase() === "content-type" ? "image/jpg" : null },
+      arrayBuffer: async () => jpg
+    });
+    expect((await fetchImageBytesAsBase64("https://example.com/a")).mimeType).toBe("image/jpeg");
+  });
+});
+
+describe("isPublicHttpUrl / fetchPageText — hardening regressions", () => {
+  const originalFetch = global.fetch;
+  afterEach(() => { global.fetch = originalFetch; jest.restoreAllMocks(); });
+
+  it("blocks trailing-dot hosts, IPv4-mapped IPv6, and extra private ranges", () => {
+    const blocked = [
+      "http://localhost./x",
+      "http://127.0.0.1./x",
+      "http://[::ffff:127.0.0.1]/x",
+      "http://[::]/x",
+      "http://[0:0:0:0:0:0:0:1]/x",
+      "http://100.64.0.1/x",
+      "http://198.18.0.1/x",
+      "http://192.0.0.5/x",
+      "http://224.0.0.1/x"
+    ];
+    for (const url of blocked) {
+      expect(isPublicHttpUrl(url)).toBe(false);
+    }
+  });
+
+  it("does not retry through the proxy when a direct HTTPS fetch returns an HTTP error", async () => {
+    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 403, headers: { get: () => null } });
+    expect(await fetchPageText("https://example.com/forbidden")).toBeNull();
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels the stream reader when a body read error occurs", async () => {
+    const cancel = jest.fn().mockResolvedValue(undefined);
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true, status: 200,
+      headers: { get: () => null },
+      body: {
+        getReader: () => ({ read: jest.fn().mockRejectedValue(new Error("stream broke")), cancel })
+      }
+    });
+    expect(await fetchPageText("https://example.com/stream")).toBeNull();
+    expect(cancel).toHaveBeenCalled();
   });
 });

@@ -16,7 +16,7 @@ function createMockApp(overrides = {}) {
     getNoteContent: jest.fn().mockResolvedValue("# Note <!-- c --> <mark>x</mark>"),
     writeClipboardData: jest.fn().mockResolvedValue(undefined),
     createNote: jest.fn().mockResolvedValue("new-uuid"),
-    insertContent: jest.fn().mockResolvedValue(undefined),
+    insertNoteContent: jest.fn().mockResolvedValue(undefined),
     navigate: jest.fn().mockResolvedValue(undefined),
     ...overrides
   };
@@ -63,6 +63,13 @@ describe("alertCancelled / alertGeminiError — Happy Path", () => {
     alertGeminiError(app, "plain failure");
     expect(app.alert).toHaveBeenCalledWith("Gemini AI failed: plain failure");
   });
+
+  it("alert failures do not produce unhandled rejections", async () => {
+    const app = createMockApp({ alert: jest.fn().mockRejectedValue(new Error("host gone")) });
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    await expect(alertGeminiError(app, new Error("boom"))).resolves.toBeUndefined();
+    expect(alertCancelled(app)).resolves.toBeUndefined();
+  });
 });
 
 describe("getCleanedNoteContent / showAiResponse — Happy Path", () => {
@@ -94,8 +101,14 @@ describe("saveAiResponse — Happy Path + Edge Cases", () => {
     const app = createMockApp();
     await saveAiResponse(app, "newnote", "AI_X_RES_1", "BODY");
     expect(app.createNote).toHaveBeenCalledWith("AI_X_RES_1", ["-reports/-gemini-ai"]);
-    expect(app.insertContent).toHaveBeenCalledWith({ uuid: "new-uuid" }, "BODY");
+    expect(app.insertNoteContent).toHaveBeenCalledWith({ uuid: "new-uuid" }, "BODY");
     expect(app.navigate).toHaveBeenCalledWith("https://www.amplenote.com/notes/new-uuid");
+  });
+
+  it("newnote rejects oversized responses before creating an empty note", async () => {
+    const app = createMockApp();
+    await expect(saveAiResponse(app, "newnote", "AI_X_RES_1", "x".repeat(100001))).rejects.toThrow(/too large/);
+    expect(app.createNote).not.toHaveBeenCalled();
   });
 
   it("unknown actions are a no-op", async () => {

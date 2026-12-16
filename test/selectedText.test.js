@@ -8,7 +8,7 @@ function createMockApp(overrides = {}) {
     alert: jest.fn().mockResolvedValue(undefined),
     writeClipboardData: jest.fn().mockResolvedValue(undefined),
     createNote: jest.fn().mockResolvedValue("new-uuid"),
-    insertContent: jest.fn().mockResolvedValue(undefined),
+    insertNoteContent: jest.fn().mockResolvedValue(undefined),
     navigate: jest.fn().mockResolvedValue(undefined),
     context: {},
     ...overrides
@@ -115,5 +115,21 @@ describe("handleSelectedText — Edge Cases + Regression", () => {
     const out = await handleSelectedText(app, "sel");
     expect(out).toBeNull();
     expect(app.alert.mock.calls.some(([m]) => String(m).includes("Gemini AI failed"))).toBe(true);
+  });
+
+  it("prompt rejection and save rejection are caught (no unhandled rejection)", async () => {
+    const app = createMockApp();
+    app.prompt.mockRejectedValue(new Error("dialog failed"));
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    expect(await handleSelectedText(app, "sel")).toBeNull();
+    expect(app.alert.mock.calls.some(([m]) => String(m).includes("dialog failed"))).toBe(true);
+
+    const saveApp = createMockApp();
+    saveApp.prompt.mockResolvedValue(PROMPT_RESULT);
+    saveApp.alert.mockResolvedValue("newnote");
+    saveApp.insertNoteContent.mockRejectedValue(new Error("insert failed"));
+    stubGemini("AI RESULT");
+    expect(await handleSelectedText(saveApp, "sel")).toBeNull();
+    expect(saveApp.alert.mock.calls.some(([m]) => String(m).includes("insert failed"))).toBe(true);
   });
 });

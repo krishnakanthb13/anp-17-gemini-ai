@@ -1,5 +1,15 @@
 import { extractTextFromHtml, truncateText } from "../lib/utils/webText.js";
 
+describe("extractTextFromHtml — regex fallback entities", () => {
+  it("decodes numeric and hex entities in the fallback path", () => {
+    const html = "<p>It&#39;s &#x2014; fine &amp; dandy</p>";
+    const text = extractTextFromHtml(html);
+    expect(text).toContain("It's");
+    expect(text).toContain("\u2014");
+    expect(text).toContain("& dandy");
+  });
+});
+
 // jest testEnvironment is "node": DOMParser is absent, so the regex fallback runs.
 describe("extractTextFromHtml — Happy Path", () => {
   it("strips tags and keeps visible text", () => {

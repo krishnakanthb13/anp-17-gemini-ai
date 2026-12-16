@@ -133,6 +133,33 @@ describe("geminiClient REST — Error Handling + Retry", () => {
     await expect(generateText(createMockApp(), { modelVariant: "gemini-3.1-flash-lite", prompt: "x" }))
       .rejects.toThrow(/rejected the API key/);
   });
+
+  it("403 includes the upstream message instead of blaming the key unconditionally", async () => {
+    global.fetch = jest.fn().mockResolvedValue(errorResponse(403, "billing disabled"));
+    await expect(generateText(createMockApp(), { modelVariant: "gemini-3.1-flash-lite", prompt: "x" }))
+      .rejects.toThrow(/denied access \(403\): billing disabled/);
+  });
+
+  it("does not retry a request that timed out", async () => {
+    const abort = Object.assign(new Error("aborted"), { name: "AbortError" });
+    global.fetch = jest.fn().mockRejectedValue(abort);
+    await expect(generateText(createMockApp(), { modelVariant: "gemini-3.1-flash-lite", prompt: "x" }))
+      .rejects.toThrow(/did not respond/);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("maps BLOCKLIST finish reasons to a blocked-response message", async () => {
+    global.fetch = jest.fn().mockResolvedValue(okResponse({ candidates: [{ finishReason: "BLOCKLIST", content: { parts: [] } }] }));
+    await expect(generateText(createMockApp(), { modelVariant: "gemini-3.1-flash-lite", prompt: "x" }))
+      .rejects.toThrow(/blocked this response \(BLOCKLIST\)/);
+  });
+
+  it("normalizeParts drops null/undefined parts", async () => {
+    global.fetch = jest.fn().mockResolvedValue(okResponse(textData("ok")));
+    await generateText(createMockApp(), { modelVariant: "gemini-3.1-flash-lite", prompt: ["hi", null, undefined, { text: "there" }] });
+    const body = JSON.parse(global.fetch.mock.calls[0][1].body);
+    expect(body.contents[0].parts).toEqual([{ text: "hi" }, { text: "there" }]);
+  });
 });
 
 describe("buildSafetySettings / buildNoteNameTagSchema / extractResponseText — Happy Path + Edge Cases", () => {
