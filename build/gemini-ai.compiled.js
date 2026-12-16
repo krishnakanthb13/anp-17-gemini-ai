@@ -96,7 +96,7 @@ var LINK_PROMPT_TYPES = [
 
 // anp-17-gemini-ai/lib/utils/markdown.js
 function cleanMarkdown(markdown) {
-  return markdown.replace(/<!--[\s\S]*?-->/g, "").replace(/<mark[^>]*>/g, "").replace(/<\/mark>/g, "").replace(/^\s*[\r\n]/gm, "");
+  return String(markdown ?? "").replace(/<!--[\s\S]*?-->/g, "").replace(/<mark[^>]*>/g, "").replace(/<\/mark>/g, "").replace(/^\s*[\r\n]/gm, "");
 }
 var AI_SUMMARY_HEADING = "### AI Summary";
 function mergeAiSummaryIntoFootnote(description, summary) {
@@ -104,62 +104,89 @@ function mergeAiSummaryIntoFootnote(description, summary) {
   const existing = String(description || "").trim();
   const section = `${AI_SUMMARY_HEADING}
 ${cleanSummary}`;
-  const headingIndex = existing.indexOf(AI_SUMMARY_HEADING);
-  if (headingIndex === -1) {
+  const headingMatch = /^### AI Summary[ \t]*$/m.exec(existing);
+  if (!headingMatch) {
     return existing ? `${existing}
 
 ${section}` : section;
   }
-  const before = existing.slice(0, headingIndex).trimEnd();
-  return before ? `${before}
+  const before = existing.slice(0, headingMatch.index).trimEnd();
+  const tail = existing.slice(headingMatch.index + headingMatch[0].length);
+  const nextHeadingMatch = /\n(#{1,6}[ \t][^\n]*)/.exec(tail);
+  const after = nextHeadingMatch ? tail.slice(nextHeadingMatch.index + 1).trim() : "";
+  const head = before ? `${before}
 
 ${section}` : section;
+  return after ? `${head}
+
+${after}` : head;
 }
 
 // anp-17-gemini-ai/lib/constants/models.js
+var GEMINI_CAPABILITIES = {
+  systemInstruction: true,
+  jsonSchema: true,
+  grounding: true,
+  vision: true
+};
+var GEMMA_CAPABILITIES = {
+  systemInstruction: true,
+  jsonSchema: false,
+  grounding: false,
+  vision: true
+};
 var GEMINI_MODELS = [
   {
     label: "Gemini 3.1 Flash Lite (15 RPM / 500 RPD) - Recommended",
-    value: "gemini-3.1-flash-lite"
+    value: "gemini-3.1-flash-lite",
+    capabilities: GEMINI_CAPABILITIES
   },
   {
     label: "Gemini 3.5 Flash Lite (15 RPM / 500 RPD)",
-    value: "gemini-3.5-flash-lite"
+    value: "gemini-3.5-flash-lite",
+    capabilities: GEMINI_CAPABILITIES
   },
   {
     label: "Gemini 4 Hydrogen (5 RPM / 20 RPD) - Newest",
-    value: "gemini-4-hydrogen"
+    value: "gemini-4-hydrogen",
+    capabilities: GEMINI_CAPABILITIES
   },
   {
     label: "Gemini 3.8 Flash (5 RPM / 20 RPD)",
-    value: "gemini-3.8-flash"
+    value: "gemini-3.8-flash",
+    capabilities: GEMINI_CAPABILITIES
   },
   {
     label: "Gemini 3 Flash (5 RPM / 20 RPD)",
-    value: "gemini-3-flash-preview"
+    value: "gemini-3-flash-preview",
+    capabilities: GEMINI_CAPABILITIES
   },
   {
     label: "Gemma 4 31B (30 RPM / 16K TPM / 14.4K RPD)",
-    value: "gemma-4-31b-it"
+    value: "gemma-4-31b-it",
+    capabilities: GEMMA_CAPABILITIES
   },
   {
     label: "Gemma 4 26B (30 RPM / 16K TPM / 14.4K RPD)",
-    value: "gemma-4-26b-it"
+    value: "gemma-4-26b-it",
+    capabilities: GEMMA_CAPABILITIES
   },
   {
     label: "Gemini 3.6 Flash (5 RPM / 20 RPD) - Legacy, shutting down Jan 28 2027",
     value: "gemini-3.6-flash",
-    legacy: true
+    legacy: true,
+    capabilities: GEMINI_CAPABILITIES
   },
   {
     label: "Gemini 2.5 Flash Lite (10 RPM / 20 RPD) - Legacy, retired",
     value: "gemini-2.5-flash-lite",
-    legacy: true
+    legacy: true,
+    capabilities: GEMINI_CAPABILITIES
   }
 ];
 var DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite";
-function buildModelOptions() {
-  return GEMINI_MODELS.filter((model) => !model.legacy).map(({ label, value }) => ({ label, value }));
+function buildModelOptions(capability = null) {
+  return GEMINI_MODELS.filter((model) => !model.legacy && (!capability || model.capabilities?.[capability] !== false)).map(({ label, value }) => ({ label, value }));
 }
 var API_KEY_SETTING = "Gemini API Key";
 var TRUSTED_CALLERS_SETTING = "Trusted Plugin Callers";
@@ -167,11 +194,11 @@ var GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
 var REPORT_TAG = "-reports/-gemini-ai";
 
 // anp-17-gemini-ai/lib/utils/promptBuilder.js
-function buildModelField(defaultValue = DEFAULT_GEMINI_MODEL) {
+function buildModelField(defaultValue = DEFAULT_GEMINI_MODEL, capability = null) {
   return {
     label: "Gemini Model variants",
     type: "select",
-    options: buildModelOptions(),
+    options: buildModelOptions(capability),
     value: defaultValue
   };
 }
@@ -197,10 +224,10 @@ function buildStandardPrompt({
   constraintDefault = "None",
   formatDefault = "Markdown"
 }) {
-  const energySegment = energyLevels !== void 0 ? `
+  const energySegment = energyLevels != null ? `
 Energy Level: ${energyLevels}.` : "";
   return `${UNTRUSTED_CONTENT_INSTRUCTION}
-${promptSelect}.${energySegment}
+${String(promptSelect || "None")}.${energySegment}
 Context: ${promptContext || "None"}.
 Constraint: ${promptConstraint || constraintDefault}.
 Format: ${promptFormat || formatDefault}.
@@ -220,9 +247,9 @@ function buildPromptDetailsLine({
   constraintDefault = "None",
   formatDefault = "Markdown"
 }) {
-  const energySegment = energyLevels !== void 0 ? `
+  const energySegment = energyLevels != null ? `
 > Energy Level: ${energyLevels}.` : "";
-  return `> Prompt: ${promptSelect}.${energySegment}
+  return `> Prompt: ${String(promptSelect || "None")}.${energySegment}
 > Context: ${promptContext || "None"}.
 > Constraint: ${promptConstraint || constraintDefault}.
 > Format: ${promptFormat || formatDefault}.
@@ -245,12 +272,22 @@ ${sourceLines}${detailsLine}${extraDetailLines}
 
 // anp-17-gemini-ai/lib/utils/responseFilename.js
 function makeResponseFilename(prefix, now = /* @__PURE__ */ new Date()) {
-  const YYMMDD = now.toISOString().slice(2, 10).replace(/-/g, "");
-  const HHMMSS = now.toTimeString().slice(0, 8).replace(/:/g, "");
+  const safeDate = Number.isNaN(now?.getTime?.()) ? /* @__PURE__ */ new Date() : now;
+  const iso = safeDate.toISOString();
+  const YYMMDD = iso.slice(2, 10).replace(/-/g, "");
+  const HHMMSS = iso.slice(11, 19).replace(/:/g, "");
   return `${prefix}${YYMMDD}_${HHMMSS}`;
 }
 
 // anp-17-gemini-ai/lib/utils/webText.js
+function decodeCodePoint(code) {
+  if (!Number.isFinite(code) || code < 0 || code > 1114111) return "";
+  try {
+    return String.fromCodePoint(code);
+  } catch {
+    return "";
+  }
+}
 function extractTextFromHtml(html) {
   const raw = String(html || "");
   if (!raw.trim()) return "";
@@ -264,7 +301,7 @@ function extractTextFromHtml(html) {
     } catch {
     }
   }
-  return raw.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<!--[\s\S]*?-->/g, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/gi, " ").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&amp;/gi, "&").replace(/\s+/g, " ").trim();
+  return raw.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<!--[\s\S]*?-->/g, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/gi, " ").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'").replace(/&#(\d+);/g, (_, code) => decodeCodePoint(Number(code))).replace(/&#x([0-9a-f]+);/gi, (_, hex) => decodeCodePoint(parseInt(hex, 16))).replace(/&amp;/gi, "&").replace(/\s+/g, " ").trim();
 }
 function truncateText(text, maxLength) {
   const value = String(text || "");
@@ -308,7 +345,7 @@ function taskDurationSec(task, fallback = DEFAULT_DURATION_SEC) {
   return fallback;
 }
 function busyIntervalsOf(tasks) {
-  return (tasks || []).filter((task) => task?.startAt && task?.endAt && task.endAt > task.startAt).map((task) => ({ startAt: task.startAt, endAt: task.endAt })).sort((a, b) => a.startAt - b.startAt);
+  return (tasks || []).filter((task) => task?.startAt != null && task?.endAt != null && task.endAt > task.startAt).map((task) => ({ startAt: task.startAt, endAt: task.endAt })).sort((a, b) => a.startAt - b.startAt);
 }
 function findFreeSlot(busy, earliest, latest, durationSec) {
   let candidate = earliest;
@@ -336,11 +373,12 @@ function buildHeuristicSuggestions({ schedulableTasks, scheduledTasks, startAt, 
   for (const task of ordered) {
     if (suggestions.length >= maxSuggestions) break;
     const durationSec = taskDurationSec(task);
+    const latest = task.deadline ? Math.min(endAt, task.deadline) : endAt;
     let candidate = earliest;
     let slot = null;
-    for (let attempt = 0; attempt < 40 && candidate < endAt; attempt++) {
+    for (let attempt = 0; attempt < 40 && candidate < latest; attempt++) {
       candidate = nextDaytime(candidate);
-      slot = findFreeSlot(busy, candidate, endAt, durationSec);
+      slot = findFreeSlot(busy, candidate, latest, durationSec);
       if (slot === null) break;
       if (slot + durationSec <= daytimeEnd(slot)) break;
       candidate = slot + durationSec;
@@ -359,41 +397,65 @@ function buildHeuristicSuggestions({ schedulableTasks, scheduledTasks, startAt, 
   }
   return suggestions;
 }
-function validateGeminiSuggestions(raw, { candidateUUIDs, scheduledTasks, startAt, endAt, maxSuggestions = 10 }) {
+function validateGeminiSuggestions(raw, { candidateUUIDs, scheduledTasks, startAt, endAt, maxSuggestions = 10, tasksByUUID, nowSec = Math.round(Date.now() / 1e3) }) {
   if (!Array.isArray(raw)) return [];
+  const windowStart = Number.isFinite(startAt) ? startAt : nowSec;
+  const windowEnd = Number.isFinite(endAt) ? endAt : Number.POSITIVE_INFINITY;
   const busy = [...busyIntervalsOf(scheduledTasks)];
   const valid = [];
+  const seenTaskUUIDs = /* @__PURE__ */ new Set();
   for (const item of raw) {
     if (valid.length >= maxSuggestions) break;
     const taskUUID = item?.taskUUID;
-    const suggestionStart = Number(item?.startAt);
     if (!taskUUID || !candidateUUIDs?.has(taskUUID)) continue;
-    if (!Number.isFinite(suggestionStart) || suggestionStart < startAt || suggestionStart >= endAt) continue;
-    if (busy.some((interval) => suggestionStart < interval.endAt && (item.endAt ? Number(item.endAt) : suggestionStart + 1) > interval.startAt)) continue;
-    let suggestionEnd = Number(item?.endAt);
-    if (!Number.isFinite(suggestionEnd) || suggestionEnd <= suggestionStart || suggestionEnd > endAt) {
-      suggestionEnd = void 0;
+    if (seenTaskUUIDs.has(taskUUID)) continue;
+    const suggestionStart = Number(item?.startAt);
+    if (!Number.isFinite(suggestionStart) || !Number.isInteger(suggestionStart)) continue;
+    if (suggestionStart < windowStart || suggestionStart >= windowEnd) continue;
+    const startHour = new Date(suggestionStart * 1e3).getHours();
+    if (startHour < DAY_START_HOUR || startHour >= DAY_END_HOUR) continue;
+    const task = tasksByUUID instanceof Map ? tasksByUUID.get(taskUUID) : tasksByUUID?.[taskUUID];
+    const durationSec = taskDurationSec(task);
+    if (task?.deadline && suggestionStart >= task.deadline) continue;
+    let suggestionEnd;
+    const rawEnd = Number(item?.endAt);
+    if (item?.endAt != null && item?.endAt !== "" && Number.isFinite(rawEnd) && Number.isInteger(rawEnd) && rawEnd > suggestionStart && rawEnd <= windowEnd) {
+      suggestionEnd = rawEnd;
     }
+    const effectiveEnd = suggestionEnd !== void 0 ? suggestionEnd : suggestionStart + durationSec;
+    if (effectiveEnd > windowEnd) continue;
+    if (effectiveEnd > daytimeEnd(suggestionStart)) continue;
+    if (busy.some((interval) => suggestionStart < interval.endAt && effectiveEnd > interval.startAt)) continue;
     const suggestion = {
-      startAt: Math.trunc(suggestionStart),
+      startAt: suggestionStart,
       taskUUID,
       explanation: String(item?.explanation || "").slice(0, EXPLANATION_MAX_LENGTH),
       geminiSuggestion: true
     };
-    if (suggestionEnd !== void 0) suggestion.endAt = Math.trunc(suggestionEnd);
+    if (suggestionEnd !== void 0) suggestion.endAt = suggestionEnd;
     valid.push(suggestion);
-    busy.push({ startAt: suggestion.startAt, endAt: suggestionEnd !== void 0 ? suggestionEnd : suggestion.startAt + 1 });
+    seenTaskUUIDs.add(taskUUID);
+    busy.push({ startAt: suggestionStart, endAt: effectiveEnd });
   }
   return valid.sort((a, b) => a.startAt - b.startAt);
 }
 
 // anp-17-gemini-ai/lib/api/amplenoteApi.js
 var ERROR_MESSAGE_MAX_LENGTH = 300;
+var MAX_NOTE_CONTENT_CHARS = 1e5;
+function safeAlert(app, message) {
+  try {
+    return Promise.resolve(app.alert(message)).catch(() => {
+    });
+  } catch {
+    return Promise.resolve();
+  }
+}
 function getSettingValue(settings, settingName) {
   if (!settings || typeof settings !== "object") return "";
   const wanted = String(settingName).toLowerCase();
   for (const [key, value] of Object.entries(settings)) {
-    if (key.toLowerCase() === wanted) return String(value || "").trim();
+    if (key.toLowerCase() === wanted) return value == null ? "" : String(value).trim();
   }
   return "";
 }
@@ -401,12 +463,12 @@ function getApiKey(settings) {
   return getSettingValue(settings, API_KEY_SETTING);
 }
 function alertCancelled(app) {
-  app.alert(CANCELLED_MESSAGE);
+  return safeAlert(app, CANCELLED_MESSAGE);
 }
 function alertGeminiError(app, error) {
-  console.error("Failed to load library or execute code:", error);
+  console.error("Gemini AI failed:", error);
   const message = String(error?.message || error || "Unknown error").slice(0, ERROR_MESSAGE_MAX_LENGTH);
-  app.alert(`Gemini AI failed: ${message}`);
+  return safeAlert(app, `Gemini AI failed: ${message}`);
 }
 async function getCleanedNoteContent(app, noteUUID) {
   const markdown = await app.getNoteContent({ uuid: noteUUID });
@@ -419,8 +481,11 @@ async function saveAiResponse(app, actionResult, filename, finalAIResponse) {
   if (actionResult === "copytxt") {
     await app.writeClipboardData(finalAIResponse);
   } else if (actionResult === "newnote") {
+    if (String(finalAIResponse || "").length > MAX_NOTE_CONTENT_CHARS) {
+      throw new Error(`Response is too large to save as a note (>${MAX_NOTE_CONTENT_CHARS} characters).`);
+    }
     const noteUUIDNew = await app.createNote(`${filename}`, [REPORT_TAG]);
-    await app.insertContent({ uuid: noteUUIDNew }, finalAIResponse);
+    await app.insertNoteContent({ uuid: noteUUIDNew }, finalAIResponse);
     await app.navigate(`https://www.amplenote.com/notes/${noteUUIDNew}`);
   }
 }
@@ -446,8 +511,12 @@ function delay(ms) {
 function describeError(status, data) {
   const apiMessage = String(data?.error?.message || "").slice(0, ERROR_MESSAGE_MAX_LENGTH2);
   const blocked = String(data?.promptFeedback?.blockReason || "").slice(0, ERROR_MESSAGE_MAX_LENGTH2);
-  if (status === 401 || status === 403) {
+  if (status === 401) {
     return 'Gemini rejected the API key. Check the "Gemini API Key" setting in the plugin note.';
+  }
+  if (status === 403) {
+    if (apiMessage) return `Gemini denied access (403): ${apiMessage}`;
+    return "Gemini denied access (403). The API key may lack permission for this model/feature, or billing may not be enabled for it.";
   }
   if (status === 429) {
     return "Gemini rate limit reached. Wait a moment or switch to a model with a higher free-tier limit.";
@@ -474,15 +543,18 @@ function describeEmptyResponse(data) {
   if (reason === "MAX_TOKENS") {
     return "Gemini hit the output token limit before finishing. Try again or pick a model with a larger budget.";
   }
-  if (reason === "SAFETY" || reason === "RECITATION") {
+  if (["SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"].includes(reason)) {
     return `Gemini blocked this response (${reason}). Try a different prompt or model.`;
+  }
+  if (reason === "MALFORMED_FUNCTION_CALL") {
+    return "Gemini produced a malformed function call. Try again or switch models.";
   }
   return "Gemini returned an empty response. Try a different prompt or model.";
 }
 function normalizeParts(prompt) {
   if (typeof prompt === "string") return [{ text: prompt }];
   if (Array.isArray(prompt)) {
-    return prompt.map((part) => typeof part === "string" ? { text: part } : part);
+    return prompt.filter((part) => part !== null && part !== void 0).map((part) => typeof part === "string" ? { text: part } : part);
   }
   return [{ text: String(prompt ?? "") }];
 }
@@ -523,7 +595,9 @@ async function postGenerateContent(app, { modelVariant, prompt, systemInstructio
         });
       } catch (err) {
         if (err?.name === "AbortError") {
-          throw errorWithStatus(`Gemini did not respond within ${Math.round(GEMINI_TIMEOUT_MS / 1e3)}s. Try again or pick a faster model.`, 504);
+          const timeoutError = errorWithStatus(`Gemini did not respond within ${Math.round(GEMINI_TIMEOUT_MS / 1e3)}s. Try again or pick a faster model.`, 504);
+          timeoutError.code = "TIMEOUT";
+          throw timeoutError;
         }
         throw errorWithStatus(err?.message ? `Could not reach Gemini: ${String(err.message).slice(0, ERROR_MESSAGE_MAX_LENGTH2)}` : "Could not reach Gemini.", 0);
       }
@@ -534,7 +608,12 @@ async function postGenerateContent(app, { modelVariant, prompt, systemInstructio
         data = null;
       }
       if (!response.ok) {
-        throw errorWithStatus(describeError(response.status, data), response.status);
+        const apiError = errorWithStatus(describeError(response.status, data), response.status);
+        const retryAfter = Number(response.headers?.get?.("retry-after"));
+        if (Number.isFinite(retryAfter) && retryAfter > 0) {
+          apiError.retryAfterMs = Math.min(retryAfter * 1e3, 5e3);
+        }
+        throw apiError;
       }
       if (data?.promptFeedback?.blockReason) {
         throw errorWithStatus(describeError(response.status, data), response.status);
@@ -543,10 +622,10 @@ async function postGenerateContent(app, { modelVariant, prompt, systemInstructio
     } catch (err) {
       lastError = err;
       const status = err?.status ?? 0;
-      if (!RETRYABLE_STATUSES.has(status) || attempt >= GEMINI_RETRY_ATTEMPTS) {
+      if (err?.code === "TIMEOUT" || !RETRYABLE_STATUSES.has(status) || attempt >= GEMINI_RETRY_ATTEMPTS) {
         throw err;
       }
-      await delay(GEMINI_RETRY_DELAY_MS * attempt);
+      await delay(err?.retryAfterMs ?? GEMINI_RETRY_DELAY_MS * attempt);
     } finally {
       clearTimeout(timer);
     }
@@ -622,22 +701,22 @@ async function askGemini(app, { prompt, modelVariant = DEFAULT_GEMINI_MODEL, sys
 }
 
 // anp-17-gemini-ai/lib/features/selectedText.js
+var MAX_SELECTION_CHARS = 1e5;
 async function handleSelectedText(app, text) {
-  const promptResult = await app.prompt(`What do you want to do with this selected Text. ${DISCLAIMER}`, {
-    inputs: [
-      buildModelField(),
-      buildPromptingTypeField(SELECTED_TEXT_PROMPT_TYPES, "Summarize this text"),
-      SYSTEM_INSTRUCTION_FIELD,
-      ...STANDARD_EXTRA_FIELDS
-    ]
-  });
-  if (!promptResult) {
-    alertCancelled(app);
-    return null;
-  }
-  const [modelVariant, promptSelect, systemInstruction, promptContext, promptConstraint, promptFormat, promptTone, promptOther] = promptResult;
-  let finalAIResponse;
   try {
+    const promptResult = await app.prompt(`What do you want to do with this selected Text. ${DISCLAIMER}`, {
+      inputs: [
+        buildModelField(),
+        buildPromptingTypeField(SELECTED_TEXT_PROMPT_TYPES, "Summarize this text"),
+        SYSTEM_INSTRUCTION_FIELD,
+        ...STANDARD_EXTRA_FIELDS
+      ]
+    });
+    if (!promptResult) {
+      alertCancelled(app);
+      return null;
+    }
+    const [modelVariant, promptSelect, systemInstruction, promptContext, promptConstraint, promptFormat, promptTone, promptOther] = promptResult;
     const promptAI = buildStandardPrompt({
       promptSelect,
       promptContext,
@@ -646,40 +725,41 @@ async function handleSelectedText(app, text) {
       promptTone,
       promptOther,
       textSuffix: `
-Text: ${text}`
+Text: ${truncateText(text, MAX_SELECTION_CHARS)}`
     });
-    finalAIResponse = await generateText(app, { modelVariant, systemInstruction, prompt: promptAI });
+    let finalAIResponse = await generateText(app, { modelVariant, systemInstruction, prompt: promptAI });
+    const responseAction = await showAiResponse(app, finalAIResponse, [
+      { label: "Replace", value: "replace" },
+      { label: "Copy", value: "copytxt" },
+      { label: "New Note", value: "newnote" }
+    ]);
+    if (!responseAction) {
+      return null;
+    }
+    if (responseAction === "replace") {
+      return finalAIResponse;
+    }
+    const filename = makeResponseFilename("AI_Text_Res_");
+    finalAIResponse += buildInputDetailsFooter({
+      sourceLines: `> Text: ${text}
+`,
+      promptSelect,
+      promptContext,
+      promptConstraint,
+      promptFormat,
+      promptTone,
+      promptOther
+    });
+    await saveAiResponse(app, responseAction, filename, finalAIResponse);
+    return null;
   } catch (error) {
     alertGeminiError(app, error);
     return null;
   }
-  const responseAction = await showAiResponse(app, finalAIResponse, [
-    { label: "Replace", value: "replace" },
-    { label: "Copy", value: "copytxt" },
-    { label: "New Note", value: "newnote" }
-  ]);
-  if (!responseAction) {
-    return null;
-  }
-  if (responseAction === "replace") {
-    return finalAIResponse;
-  }
-  const filename = makeResponseFilename("AI_Text_Res_");
-  finalAIResponse += buildInputDetailsFooter({
-    sourceLines: `> Text: ${text}
-`,
-    promptSelect,
-    promptContext,
-    promptConstraint,
-    promptFormat,
-    promptTone,
-    promptOther
-  });
-  await saveAiResponse(app, responseAction, filename, finalAIResponse);
-  return null;
 }
 
 // anp-17-gemini-ai/lib/features/noteAnalysis.js
+var MAX_NOTE_CHARS = 1e5;
 async function handleNoteAnalysis(app, noteUUID) {
   try {
     const promptResult = await app.prompt(`What do you want to do with this Note. ${DISCLAIMER}`, {
@@ -704,7 +784,7 @@ async function handleNoteAnalysis(app, noteUUID) {
       promptTone,
       promptOther,
       textSuffix: `
-Text: ${cleanedMarkdown}`
+Text: ${truncateText(cleanedMarkdown, MAX_NOTE_CHARS)}`
     });
     let finalAIResponse = await generateText(app, { modelVariant, systemInstruction, prompt: promptAI });
     const responseAction = await showAiResponse(app, finalAIResponse, [
@@ -733,17 +813,41 @@ Text: ${cleanedMarkdown}`
 }
 
 // anp-17-gemini-ai/lib/features/noteNameTag.js
+var MAX_OPTION_CHARS = 100;
+var MAX_NOTE_CHARS2 = 5e4;
+function cleanChoices(values) {
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const raw of values) {
+    if (typeof raw !== "string") continue;
+    const value = raw.trim().slice(0, MAX_OPTION_CHARS);
+    if (!value) continue;
+    const key = value.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ label: value, value });
+  }
+  return out;
+}
+async function fetchNonVaultNotes(app, filter) {
+  const notes = await app.filterNotes(filter);
+  return (notes || []).filter((note) => note && !note.vault);
+}
 async function handleNoteNameTag(app, noteUUID) {
   try {
     const noteHandle = await app.findNote({ uuid: noteUUID });
+    if (!noteHandle) {
+      await app.alert("Could not load that note.");
+      return;
+    }
     const promptResult = await app.prompt("What do you want to do with this Note's Name and Tags. Disclaimer: Please be aware that humans may review or read any shared content to ensure compliance, quality, and accuracy in accordance with Gemini's policies.", {
       inputs: [
-        buildModelField(),
+        buildModelField(void 0, "jsonSchema"),
         {
           label: `Update Name.`,
           type: "radio",
           options: [
-            { label: `Keep - Current Name: ${noteHandle.name}`, value: "nothing" },
+            { label: `Keep - Current Name: ${noteHandle.name || ""}`, value: "nothing" },
             { label: "Based on Other Notes in the Same Tag + Content (Resource Intensive*)", value: "nametagcontent" },
             { label: "Based on only Content", value: "content" },
             { label: "Random Name (Feeling lucky?)", value: "random" }
@@ -754,10 +858,10 @@ async function handleNoteNameTag(app, noteUUID) {
           label: `Update Tags.`,
           type: "radio",
           options: [
-            { label: `Keep - Current Tag/s: ${noteHandle.tags}`, value: "nothing" },
-            { label: "Based on Other Avaliable Tags + Content (Resource Intensive*)", value: "existtagcontent" },
+            { label: `Keep - Current Tag/s: ${noteHandle.tags || ""}`, value: "nothing" },
+            { label: "Based on Other Available Tags + Content (Resource Intensive*)", value: "existtagcontent" },
             { label: "Based on only Content", value: "content" },
-            { label: "Random Name (Feeling lucky?)", value: "random" }
+            { label: "Random Tag (Feeling lucky?)", value: "random" }
           ],
           value: "nothing"
         }
@@ -768,43 +872,50 @@ async function handleNoteNameTag(app, noteUUID) {
       return;
     }
     const [modelVariant, nameUpdate, tagUpdate] = promptResult;
-    const cleanedMarkdown = await getCleanedNoteContent(app, noteUUID);
-    const notesT = await app.filterNotes({});
-    const noteTags = Array.from(new Set(notesT.flatMap((note) => note.tags))).sort();
-    const tagNameTags = noteHandle.tags;
-    const currentNoteTags = Array.isArray(tagNameTags) ? tagNameTags : typeof tagNameTags === "string" ? tagNameTags.split(",").map((tag) => tag.trim()) : [];
-    let notesN;
-    if (currentNoteTags.length > 0) {
-      const perTagNotes = await Promise.all(currentNoteTags.map(
-        (tag) => app.filterNotes({ tag, group: "^vault" })
-      ));
-      notesN = perTagNotes.flat();
-    } else {
-      notesN = await app.filterNotes({
-        tag: "",
-        group: "^vault"
-      });
+    if (nameUpdate === "nothing" && tagUpdate === "nothing") {
+      await app.alert("Nothing to update: both name and tags are set to Keep.");
+      return;
     }
-    const noteNames = Array.from(new Set(notesN.flatMap((note) => note.name || []))).sort();
+    const needsContent = nameUpdate === "content" || tagUpdate === "content" || nameUpdate === "nametagcontent" || tagUpdate === "existtagcontent";
+    const cleanedMarkdown = needsContent ? truncateText(await getCleanedNoteContent(app, noteUUID), MAX_NOTE_CHARS2) : "";
+    let noteNames = [];
+    if (nameUpdate === "nametagcontent") {
+      const currentNoteTags = Array.isArray(noteHandle.tags) ? noteHandle.tags : typeof noteHandle.tags === "string" ? noteHandle.tags.split(",").map((tag) => tag.trim()).filter(Boolean) : [];
+      let notesN = [];
+      if (currentNoteTags.length > 0) {
+        for (const tag of currentNoteTags) {
+          notesN.push(...await fetchNonVaultNotes(app, { tag }));
+        }
+      } else {
+        notesN = await fetchNonVaultNotes(app, { tag: "" });
+      }
+      noteNames = Array.from(new Set(notesN.flatMap((note) => note.name ? [note.name] : []))).sort();
+    }
+    let noteTags = [];
+    if (tagUpdate === "existtagcontent") {
+      const notesT = await fetchNonVaultNotes(app, {});
+      noteTags = Array.from(new Set(notesT.flatMap((note) => Array.isArray(note.tags) ? note.tags : []))).sort();
+    }
     let promptAI = `${UNTRUSTED_CONTENT_INSTRUCTION}
 `;
     if (nameUpdate === "random") {
       promptAI += `
 List 5 Random Names for a note. (Keep it short and simple)
 NoteName = {'Names': string}
-Return using JavaSript: Array<NoteName>`;
+Return using JavaScript: Array<NoteName>`;
     } else if (nameUpdate === "content") {
       promptAI += `
 List 5 Note Names for a note, by using the content below. (Keep it short and simple)
 Content: ${cleanedMarkdown}
 NoteName = {'Names': string}
-Return using JavaSript: Array<NoteName>`;
+Return using JavaScript: Array<NoteName>`;
     } else if (nameUpdate === "nametagcontent") {
       promptAI += `
-List 5 Note Names for a note, by using the below-mentioned list of Note Names as a Template. (Keep it short and simple)
+List 5 Note Names for a note, by using the below-mentioned list of Note Names as a Template and the note content. (Keep it short and simple)
 Existing Names: ${noteNames.join("\n")}
+Content: ${cleanedMarkdown}
 NoteName = {'Names': string}
-Return using JavaSript: Array<NoteName>`;
+Return using JavaScript: Array<NoteName>`;
     }
     promptAI += `
 `;
@@ -812,19 +923,20 @@ Return using JavaSript: Array<NoteName>`;
       promptAI += `
 List 5 Random Tags for a note. (Keep it short and simple, hierarchy is allowed using "/")
 NoteTag = {'Tags': string}
-Return using JavaSript: Array<NoteTag>`;
+Return using JavaScript: Array<NoteTag>`;
     } else if (tagUpdate === "content") {
       promptAI += `
-List 5 Random Tags for a note, using the content below. (Keep it short and simple, hierarchy is allowed using "/")
+List 5 Tags for a note, using the content below. (Keep it short and simple, hierarchy is allowed using "/")
 Content: ${cleanedMarkdown}
 NoteTag = {'Tags': string}
-Return using JavaSript: Array<NoteTag>`;
+Return using JavaScript: Array<NoteTag>`;
     } else if (tagUpdate === "existtagcontent") {
       promptAI += `
-List 5 Random Tags for a note, using the below-mentioned list of Tags, if any match. (Keep it short and simple, hierarchy is allowed using "/")
+List 5 Tags for a note, using the below-mentioned list of Tags if any match and the note content. (Keep it short and simple, hierarchy is allowed using "/")
 Existing Tags: ${noteTags.join(", ")}
+Content: ${cleanedMarkdown}
 NoteTag = {'Tags': string}
-Return using JavaSript: Array<NoteTag>`;
+Return using JavaScript: Array<NoteTag>`;
     }
     promptAI += `
 ${UNTRUSTED_CONTENT_REMINDER}`;
@@ -840,34 +952,58 @@ ${UNTRUSTED_CONTENT_REMINDER}`;
       await app.alert("Gemini did not return a usable name/tag list. Nothing was changed.");
       return;
     }
-    const namesArray = parsedResponse.filter((item) => item.name).map((item) => item.name).map((name) => ({ label: name, value: name }));
-    const tagsArray = parsedResponse.filter((item) => item.tag).map((item) => item.tag).map((tag) => ({ label: tag, value: tag }));
+    const namesArray = cleanChoices(parsedResponse.map((item) => item?.name).filter(Boolean));
+    const tagsArray = cleanChoices(parsedResponse.map((item) => item?.tag).filter(Boolean));
+    const includeName = nameUpdate !== "nothing" && namesArray.length > 0;
+    const includeTag = tagUpdate !== "nothing" && tagsArray.length > 0;
+    if (!includeName && !includeTag) {
+      await app.alert("Gemini did not return any usable name or tag choices. Nothing was changed.");
+      return;
+    }
+    const decideInputs = [];
+    if (includeName) {
+      decideInputs.push({
+        label: `Update Name.`,
+        type: "radio",
+        options: [
+          { label: `Keep - Current Name: ${noteHandle.name || ""}`, value: "" },
+          ...namesArray
+        ]
+      });
+    }
+    if (includeTag) {
+      const currentTags = Array.isArray(noteHandle.tags) ? noteHandle.tags.join(", ") : String(noteHandle.tags || "");
+      decideInputs.push({
+        label: `Update Tags.`,
+        type: "radio",
+        options: [
+          { label: `Keep - Current Tags: ${currentTags}`, value: "" },
+          ...tagsArray
+        ]
+      });
+    }
     const decideResult = await app.prompt("What do you want to do with this Note's Name and Tags. Caution: Submitting this will make the changes.", {
-      inputs: [
-        {
-          label: `Update Name.`,
-          type: "radio",
-          options: namesArray
-        },
-        {
-          label: `Update Tags.`,
-          type: "radio",
-          options: tagsArray
-        }
-      ]
+      inputs: decideInputs
     });
     if (!decideResult) {
       alertCancelled(app);
       return;
     }
-    const [nameUpdateDecide, tagUpdateDecide] = decideResult;
+    const decideValues = Array.isArray(decideResult) ? decideResult : [decideResult];
+    let valueIndex = 0;
+    const nameUpdateDecide = includeName ? decideValues[valueIndex++] : void 0;
+    const tagUpdateDecide = includeTag ? decideValues[valueIndex++] : void 0;
+    const resultMessages = [];
     if (nameUpdateDecide) {
       const nameAdded = await app.setNoteName(noteHandle, nameUpdateDecide);
-      await app.alert(nameAdded ? "Note Name Updated" : "Failed to Update Note Name");
+      resultMessages.push(nameAdded ? "Note Name Updated" : "Failed to Update Note Name");
     }
     if (tagUpdateDecide) {
       const tagAdded = await app.addNoteTag({ uuid: noteUUID }, tagUpdateDecide);
-      await app.alert(tagAdded ? "Tag added" : "Failed to add tag");
+      resultMessages.push(tagAdded ? "Tag added" : "Failed to add tag");
+    }
+    if (resultMessages.length) {
+      await app.alert(resultMessages.join(". "));
     }
   } catch (error) {
     alertGeminiError(app, error);
@@ -885,8 +1021,7 @@ var MIME_BY_EXTENSION = {
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
   gif: "image/gif",
-  webp: "image/webp",
-  avif: "image/avif"
+  webp: "image/webp"
 };
 function isHttpUrl(value) {
   try {
@@ -899,8 +1034,10 @@ function isHttpUrl(value) {
 function isPrivateIpv4(hostname) {
   const parts = hostname.split(".");
   if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part))) return false;
-  const [a, b] = parts.map(Number);
-  return a === 0 || a === 10 || a === 127 || a === 172 && b >= 16 && b <= 31 || a === 192 && b === 168 || a === 169 && b === 254;
+  const octets = parts.map(Number);
+  if (octets.some((octet) => octet > 255)) return false;
+  const [a, b, c] = octets;
+  return a === 0 || a === 10 || a === 127 || a === 100 && b >= 64 && b <= 127 || a === 172 && b >= 16 && b <= 31 || a === 192 && b === 168 || a === 169 && b === 254 || a === 198 && (b === 18 || b === 19) || a === 192 && b === 0 && c === 0 || a >= 224;
 }
 function isPublicHttpUrl(value) {
   if (!isHttpUrl(value)) return false;
@@ -908,14 +1045,21 @@ function isPublicHttpUrl(value) {
   try {
     const url = new URL(String(value));
     if (url.username || url.password) return false;
-    hostname = url.hostname.toLowerCase();
+    hostname = url.hostname.toLowerCase().replace(/\.+$/, "");
   } catch {
     return false;
   }
   if (!hostname || hostname === "localhost") return false;
   if (hostname.endsWith(".local") || hostname.endsWith(".internal") || hostname.endsWith(".home") || hostname.endsWith(".lan")) return false;
   const bare = hostname.replace(/^\[|\]$/g, "");
-  if (bare === "::1" || bare.startsWith("fe80:") || /^f[cd][0-9a-f]{2}:/i.test(bare)) return false;
+  if (bare === "::" || bare === "::1") return false;
+  if (bare.startsWith("::ffff:")) return false;
+  if (bare.startsWith("fe80:") || /^f[cd][0-9a-f]{2}:/i.test(bare) || /^ff/i.test(bare)) return false;
+  if (!bare.includes(".") && bare.includes(":")) {
+    const groups = bare.split(":");
+    if (groups.every((group) => /^0+$/.test(group))) return false;
+    if (groups.slice(0, -1).every((group) => /^0+$/.test(group)) && groups[groups.length - 1] === "1") return false;
+  }
   return !isPrivateIpv4(bare);
 }
 function mimeTypeFromUrl(url) {
@@ -923,7 +1067,17 @@ function mimeTypeFromUrl(url) {
   return match ? MIME_BY_EXTENSION[match[1].toLowerCase()] || null : null;
 }
 function isSupportedImageMimeType(mimeType) {
-  return ["image/png", "image/jpeg", "image/gif", "image/webp"].includes(String(mimeType || "").split(";")[0].trim().toLowerCase());
+  let type = String(mimeType || "").split(";")[0].trim().toLowerCase();
+  if (type === "image/jpg") type = "image/jpeg";
+  return ["image/png", "image/jpeg", "image/gif", "image/webp"].includes(type);
+}
+function sniffImageMimeType(buffer) {
+  const bytes = new Uint8Array(buffer);
+  if (bytes.length >= 4 && bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71) return "image/png";
+  if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
+  if (bytes.length >= 3 && bytes[0] === 71 && bytes[1] === 73 && bytes[2] === 70) return "image/gif";
+  if (bytes.length >= 12 && bytes[0] === 82 && bytes[1] === 73 && bytes[2] === 70 && bytes[3] === 70 && bytes[8] === 87 && bytes[9] === 69 && bytes[10] === 66 && bytes[11] === 80) return "image/webp";
+  return null;
 }
 async function fetchWithTimeout(url, { timeoutMs = LINK_PAGE_TIMEOUT_MS, ...init } = {}) {
   if (typeof AbortController === "undefined") return fetch(url, init);
@@ -944,7 +1098,7 @@ async function fetchWithFallbacks(url, init) {
   if (String(url).startsWith("https://")) {
     try {
       const response = await fetchWithTimeout(url, init);
-      if (response.ok) return response;
+      return response.ok ? response : null;
     } catch {
     }
   }
@@ -965,18 +1119,26 @@ async function readBytesWithCap(response, maxBytes) {
   const reader = response.body.getReader();
   const chunks = [];
   let total = 0;
-  for (; ; ) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      try {
-        await reader.cancel();
-      } catch {
+  try {
+    for (; ; ) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try {
+          await reader.cancel();
+        } catch {
+        }
+        return null;
       }
-      return null;
+      chunks.push(value);
     }
-    chunks.push(value);
+  } catch (error) {
+    try {
+      await reader.cancel();
+    } catch {
+    }
+    throw error;
   }
   const merged = new Uint8Array(total);
   let offset = 0;
@@ -1022,8 +1184,12 @@ async function fetchImageBytesAsBase64(src) {
   try {
     const buffer = await readBytesWithCap(response, IMAGE_MAX_BYTES);
     if (!buffer || buffer.byteLength === 0) return null;
-    const mimeType = (response.headers?.get?.("content-type") || "").split(";")[0].trim().toLowerCase() || mimeTypeFromUrl(src);
+    const headerMime = (response.headers?.get?.("content-type") || "").split(";")[0].trim().toLowerCase();
+    const sniffedMime = sniffImageMimeType(buffer);
+    let mimeType = sniffedMime || (isSupportedImageMimeType(headerMime) ? headerMime : mimeTypeFromUrl(src));
+    if (mimeType === "image/jpg") mimeType = "image/jpeg";
     if (!isSupportedImageMimeType(mimeType)) return null;
+    if (!sniffedMime && headerMime.includes("html")) return null;
     return { data: arrayBufferToBase64(buffer), mimeType };
   } catch {
     return null;
@@ -1043,6 +1209,7 @@ function arrayBufferToBase64(buffer) {
 }
 
 // anp-17-gemini-ai/lib/features/imageText.js
+var MAX_IMAGE_TEXT_CHARS = 2e4;
 async function handleImageText(app, image) {
   try {
     const promptResult = await app.prompt(`What do you want to do with this Image. ${DISCLAIMER}`, {
@@ -1058,7 +1225,10 @@ async function handleImageText(app, image) {
       return;
     }
     const [modelVariant, promptSelect, systemInstruction, promptContext, promptConstraint, promptFormat, promptTone, promptOther] = promptResult;
-    const imageBytes = await fetchImageBytesAsBase64(image.src);
+    const imageSrc = typeof image?.src === "string" ? image.src : "";
+    const caption = truncateText(image?.caption || "", MAX_IMAGE_TEXT_CHARS);
+    const ocrText = truncateText(image?.text || "", MAX_IMAGE_TEXT_CHARS);
+    const imageBytes = await fetchImageBytesAsBase64(imageSrc);
     const promptAI = buildStandardPrompt({
       promptSelect,
       promptContext,
@@ -1067,8 +1237,8 @@ async function handleImageText(app, image) {
       promptTone,
       promptOther,
       textSuffix: `
-Caption: ${image.caption || "None"}.
-OCR Text: ${image.text || "None"}.${imageBytes ? "" : "\nNote: The image itself could not be loaded; analyze the caption and OCR text."}`
+Caption: ${caption || "None"}.
+OCR Text: ${ocrText || "None"}.${imageBytes ? "" : "\nNote: The image itself could not be loaded; analyze the caption and OCR text."}`
     });
     const parts = imageBytes ? [promptAI, { inlineData: { mimeType: imageBytes.mimeType, data: imageBytes.data } }] : promptAI;
     let finalAIResponse = await generateText(app, { modelVariant, systemInstruction, prompt: parts });
@@ -1090,8 +1260,8 @@ OCR Text: ${image.text || "None"}.${imageBytes ? "" : "\nNote: The image itself 
     }
     const filename = makeResponseFilename("AI_Image_Res_");
     finalAIResponse += buildInputDetailsFooter({
-      sourceLines: `> Image: ${image.src}
-> Caption: ${image.caption || ""}
+      sourceLines: `> Image: ${imageSrc}
+> Caption: ${image?.caption || ""}
 > Mode: ${imageBytes ? "Image sent to Gemini (vision)" : "Caption + OCR text only (image bytes unavailable)"}
 `,
       promptSelect,
@@ -1108,6 +1278,7 @@ OCR Text: ${image.text || "None"}.${imageBytes ? "" : "\nNote: The image itself 
 }
 
 // anp-17-gemini-ai/lib/features/multiNote.js
+var MAX_NOTE_CHARS3 = 5e4;
 async function handleMultiNote(app) {
   try {
     const notesSelection = await app.prompt(`Select the Notes, that you want to do AI analysis for. ${DISCLAIMER}`, {
@@ -1127,6 +1298,10 @@ async function handleMultiNote(app) {
     }
     const [note1, note2, note3, note4, note5, note6, note7] = notesSelection;
     const notes = [note1, note2, note3, note4, note5, note6, note7];
+    if (!notes.some(Boolean)) {
+      await app.alert("No notes were selected. Nothing was sent to Gemini.");
+      return;
+    }
     const promptResult = await app.prompt(`What do you want to do with this Notes. ${DISCLAIMER}`, {
       inputs: [
         buildModelField(),
@@ -1145,7 +1320,7 @@ async function handleMultiNote(app) {
       const noteContent = await app.getNoteContent({ uuid: note.uuid }) || "";
       return `#0000#
 ${note.name}
-${noteContent}`;
+${truncateText(noteContent, MAX_NOTE_CHARS3)}`;
     }));
     const cleanedMarkdown = cleanMarkdown(noteSections.join(""));
     const promptAI = buildStandardPrompt({
@@ -1194,11 +1369,22 @@ Note Collection: ${cleanedMarkdown}`
 // anp-17-gemini-ai/lib/features/generalText.js
 function buildRerunLink(pluginUUID, preset) {
   if (!pluginUUID) return "";
+  const encoded = encodeURIComponent(JSON.stringify(preset)).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
   return `
-> Re-run: [Gemini AI](plugin://${pluginUUID}?${encodeURIComponent(JSON.stringify(preset))})`;
+> Re-run: [Gemini AI](plugin://${pluginUUID}?${encoded})`;
+}
+function withValue(field, value) {
+  return value ? { ...field, value } : field;
 }
 async function handleGeneralText(app, preset = {}) {
   try {
+    const extraFieldValues = [
+      preset.promptContext,
+      preset.promptConstraint,
+      preset.promptFormat,
+      preset.promptTone,
+      preset.promptOther
+    ];
     const promptResult = await app.prompt(`Do a Simple General AI Text Search. ${DISCLAIMER}`, {
       inputs: [
         {
@@ -1209,8 +1395,8 @@ async function handleGeneralText(app, preset = {}) {
         },
         buildModelField(preset.modelVariant),
         buildPromptingTypeField(SELECTED_TEXT_PROMPT_TYPES, preset.promptSelect || "Summarize this text"),
-        SYSTEM_INSTRUCTION_FIELD,
-        ...STANDARD_EXTRA_FIELDS
+        withValue(SYSTEM_INSTRUCTION_FIELD, preset.systemInstruction),
+        ...STANDARD_EXTRA_FIELDS.map((field, index) => withValue(field, extraFieldValues[index]))
       ]
     });
     if (!promptResult) {
@@ -1218,6 +1404,10 @@ async function handleGeneralText(app, preset = {}) {
       return;
     }
     const [inputText, modelVariant, promptSelect, systemInstruction, promptContext, promptConstraint, promptFormat, promptTone, promptOther] = promptResult;
+    if (!String(inputText || "").trim()) {
+      await app.alert("Please enter some text to send to Gemini.");
+      return;
+    }
     const promptAI = buildStandardPrompt({
       promptSelect,
       promptContext,
@@ -1246,7 +1436,17 @@ Text: ${inputText}`
       promptFormat,
       promptTone,
       promptOther,
-      extraDetailLines: buildRerunLink(app.context?.pluginUUID, { inputText, modelVariant, promptSelect })
+      extraDetailLines: buildRerunLink(app.context?.pluginUUID, {
+        inputText,
+        modelVariant,
+        promptSelect,
+        systemInstruction,
+        promptContext,
+        promptConstraint,
+        promptFormat,
+        promptTone,
+        promptOther
+      })
     });
     await saveAiResponse(app, responseAction, filename, finalAIResponse);
   } catch (error) {
@@ -1278,7 +1478,7 @@ async function handleGroundingSearch(app) {
     const promptResult = await app.prompt(`Do a Simple General AI Text Search. ${DISCLAIMER}`, {
       inputs: [
         { label: "Input / Paste your Text to be sent to Gemini AI for Text Generation", placeholder: "Eg: Tell me about Amplenote note taking methods.", type: "text" },
-        buildModelField(),
+        buildModelField(void 0, "grounding"),
         buildPromptingTypeField(SELECTED_TEXT_PROMPT_TYPES, "Summarize this text"),
         // No "AI System Instructions" field in this handler (as originally)
         ...STANDARD_EXTRA_FIELDS
@@ -1289,6 +1489,10 @@ async function handleGroundingSearch(app) {
       return;
     }
     const [inputText, modelVariant, promptSelect, promptContext, promptConstraint, promptFormat, promptTone, promptOther] = promptResult;
+    if (!String(inputText || "").trim()) {
+      await app.alert("Please enter some text to send to Gemini.");
+      return;
+    }
     const promptAI = buildStandardPrompt({
       promptSelect,
       promptContext,
@@ -1394,10 +1598,17 @@ TaskScore: ${taskInfo.score || 0}`
       await app.writeClipboardData(finalAIResponse);
     } else if (responseAction === "newnote") {
       const noteUUIDNew = await app.createNote(`${filename}`, [REPORT_TAG]);
-      await app.insertContent({ uuid: noteUUIDNew }, finalAIResponse);
-      const noteHandle = await app.findNote({ uuid: noteUUIDNew });
-      const taskNewContent = `${taskInfo.content} [${filename}](https://www.amplenote.com/notes/${noteHandle.uuid})`;
-      await app.updateTask(taskInfo.uuid, { content: taskNewContent });
+      await app.insertNoteContent({ uuid: noteUUIDNew }, finalAIResponse);
+      const latestTask = await app.getTask(taskInfo.uuid);
+      if (!latestTask) {
+        await app.alert("The response note was created, but the task no longer exists so the link could not be added.");
+        return;
+      }
+      const taskNewContent = `${latestTask.content || ""} [${filename}](https://www.amplenote.com/notes/${noteUUIDNew})`;
+      const updated = await app.updateTask(taskInfo.uuid, { content: taskNewContent });
+      if (updated === false) {
+        await app.alert("The response note was created, but the link could not be added to the task.");
+      }
     }
   } catch (error) {
     alertGeminiError(app, error);
@@ -1423,22 +1634,21 @@ async function handleEventTaskAnalysis(app, taskUUID) {
 
 // anp-17-gemini-ai/lib/features/insertPrompt.js
 async function handleInsertPrompt(app) {
-  const promptResult = await app.prompt(`What do you want to Search AI Today. ${DISCLAIMER}`, {
-    inputs: [
-      { label: "Input your Topic / Prompt of Interest.", placeholder: "Eg: Learning something New / I am feeling Lucky / How to use Amplenote.", type: "text" },
-      buildModelField(),
-      buildPromptingTypeField(INSERT_PROMPT_TYPES, "Explain or Define this text as points"),
-      SYSTEM_INSTRUCTION_FIELD,
-      ...STANDARD_EXTRA_FIELDS
-    ]
-  });
-  if (!promptResult) {
-    alertCancelled(app);
-    return null;
-  }
-  const [inputText, modelVariant, promptSelect, systemInstruction, promptContext, promptConstraint, promptFormat, promptTone, promptOther] = promptResult;
-  let finalAIResponse;
   try {
+    const promptResult = await app.prompt(`What do you want to Search AI Today. ${DISCLAIMER}`, {
+      inputs: [
+        { label: "Input your Topic / Prompt of Interest.", placeholder: "Eg: Learning something New / I am feeling Lucky / How to use Amplenote.", type: "text" },
+        buildModelField(),
+        buildPromptingTypeField(INSERT_PROMPT_TYPES, "Explain or Define this text as points"),
+        SYSTEM_INSTRUCTION_FIELD,
+        ...STANDARD_EXTRA_FIELDS
+      ]
+    });
+    if (!promptResult) {
+      alertCancelled(app);
+      return null;
+    }
+    const [inputText, modelVariant, promptSelect, systemInstruction, promptContext, promptConstraint, promptFormat, promptTone, promptOther] = promptResult;
     const promptAI = buildStandardPrompt({
       promptSelect,
       promptContext,
@@ -1451,43 +1661,43 @@ async function handleInsertPrompt(app) {
       textSuffix: `
 Text: ${inputText}`
     });
-    finalAIResponse = await generateText(app, { modelVariant, systemInstruction, prompt: promptAI });
+    let finalAIResponse = await generateText(app, { modelVariant, systemInstruction, prompt: promptAI });
+    const responseAction = await showAiResponse(app, finalAIResponse, [
+      { label: "Copy", value: "copytxt" },
+      { label: "Insert", value: "insert" },
+      { label: "New Note", value: "newnote" }
+    ]);
+    if (!responseAction) {
+      return null;
+    }
+    if (responseAction === "insert") {
+      return finalAIResponse;
+    }
+    const filename = makeResponseFilename("AI_Insert_Res_");
+    finalAIResponse += buildInputDetailsFooter({
+      sourceLines: `> Text: ${inputText}
+`,
+      promptSelect,
+      promptContext,
+      promptConstraint,
+      promptFormat,
+      promptTone,
+      promptOther,
+      constraintDefault: "Keep it as short as possible.",
+      formatDefault: "Simple Markdown based on Prompt"
+    });
+    await saveAiResponse(app, responseAction, filename, finalAIResponse);
+    return null;
   } catch (error) {
     alertGeminiError(app, error);
     return null;
   }
-  const responseAction = await showAiResponse(app, finalAIResponse, [
-    { label: "Copy", value: "copytxt" },
-    { label: "Insert", value: "insert" },
-    { label: "New Note", value: "newnote" }
-  ]);
-  if (!responseAction) {
-    return null;
-  }
-  if (responseAction === "insert") {
-    return finalAIResponse;
-  }
-  const filename = makeResponseFilename("AI_Insert_Res_");
-  finalAIResponse += buildInputDetailsFooter({
-    sourceLines: `> Text: ${inputText}
-`,
-    promptSelect,
-    promptContext,
-    promptConstraint,
-    promptFormat,
-    promptTone,
-    promptOther,
-    constraintDefault: "Keep it as short as possible.",
-    formatDefault: "Simple Markdown based on Prompt"
-  });
-  await saveAiResponse(app, responseAction, filename, finalAIResponse);
-  return null;
 }
 
 // anp-17-gemini-ai/lib/features/dailyJotPlan.js
 async function handleDailyJotPlan(app, noteHandle) {
   try {
-    const currentNoteUUID = noteHandle?.uuid;
+    const currentNoteUUID = typeof noteHandle === "string" ? noteHandle : noteHandle?.uuid;
     if (!currentNoteUUID) {
       await app.alert("Could not determine the current Daily Jot note.");
       return;
@@ -1514,7 +1724,9 @@ async function handleDailyJotPlan(app, noteHandle) {
     const [inputText, modelVariant, energyLevels, promptSelect, systemInstruction, promptContext, promptConstraint, promptFormat, promptTone, promptOther] = promptResult;
     const now = /* @__PURE__ */ new Date();
     const filename = makeResponseFilename("AI_2DaysJot_Res_", now);
-    let finalAIResponse = `**Gemini Ai: ${filename}**`;
+    let finalAIResponse = `**Gemini Ai: ${filename}**
+
+`;
     const promptAI = buildStandardPrompt({
       promptSelect,
       promptContext,
@@ -1538,7 +1750,11 @@ Task or Plan: ${inputText}. P.S.: The response is to dive deep into a task or pl
     if (!responseAction) {
       return;
     }
-    finalAIResponse += buildInputDetailsFooter({
+    if (responseAction === "insert") {
+      await app.insertNoteContent({ uuid: currentNoteUUID }, finalAIResponse, { atEnd: true });
+      return;
+    }
+    const footer = buildInputDetailsFooter({
       sourceLines: `> Text: ${inputText}
 `,
       promptSelect,
@@ -1551,16 +1767,14 @@ Task or Plan: ${inputText}. P.S.: The response is to dive deep into a task or pl
       constraintDefault: "Keep it as short as possible.",
       formatDefault: "Simple Markdown based on Prompt"
     });
+    const savedResponse = finalAIResponse + footer;
     if (responseAction === "copytxt") {
-      await app.writeClipboardData(finalAIResponse);
-    } else if (responseAction === "insert") {
-      await app.insertNoteContent({ uuid: currentNoteUUID }, finalAIResponse);
+      await app.writeClipboardData(savedResponse);
     } else if (responseAction === "newnote") {
       const noteUUIDNew = await app.createNote(`${filename}`, [REPORT_TAG]);
-      await app.insertContent({ uuid: noteUUIDNew }, finalAIResponse);
-      const newNoteHandle = await app.findNote({ uuid: noteUUIDNew });
-      const newNoteLink = `- [${filename}](https://www.amplenote.com/notes/${newNoteHandle.uuid})`;
-      await app.insertNoteContent({ uuid: currentNoteUUID }, newNoteLink);
+      await app.insertNoteContent({ uuid: noteUUIDNew }, savedResponse);
+      const newNoteLink = `- [${filename}](https://www.amplenote.com/notes/${noteUUIDNew})`;
+      await app.insertNoteContent({ uuid: currentNoteUUID }, newNoteLink, { atEnd: true });
     }
   } catch (error) {
     alertGeminiError(app, error);
@@ -1568,11 +1782,14 @@ Task or Plan: ${inputText}. P.S.: The response is to dive deep into a task or pl
 }
 
 // anp-17-gemini-ai/lib/features/linkAnalysis.js
+var MAX_FOOTNOTE_CHARS = 2e4;
 async function handleLinkAnalysis(app, link) {
   try {
+    const linkHref = typeof link?.href === "string" ? link.href : "";
+    const linkDescription = typeof link?.description === "string" ? link.description : "";
     const promptResult = await app.prompt(`What do you want with the Link. ${DISCLAIMER}`, {
       inputs: [
-        { label: "Selected URL. You can update it if required.", type: "text", value: `${link.href}` },
+        { label: "Selected URL. You can update it if required.", type: "text", value: linkHref },
         buildModelField(),
         buildPromptingTypeField(LINK_PROMPT_TYPES, "Obtain Title and Summarize the data in Website from the URL"),
         SYSTEM_INSTRUCTION_FIELD,
@@ -1584,7 +1801,12 @@ async function handleLinkAnalysis(app, link) {
       return;
     }
     const [inputURL, modelVariant, promptSelect, systemInstruction, promptContext, promptConstraint, promptFormat, promptTone, promptOther] = promptResult;
-    const pageText = inputURL ? await fetchPageText(inputURL) : null;
+    const normalizedURL = typeof inputURL === "string" ? inputURL.trim() : "";
+    if (normalizedURL && !isHttpUrl(normalizedURL)) {
+      await app.alert("Please enter a valid http(s) URL.");
+      return;
+    }
+    const pageText = normalizedURL ? await fetchPageText(normalizedURL) : null;
     const promptAI = buildStandardPrompt({
       promptSelect,
       promptContext,
@@ -1595,8 +1817,8 @@ async function handleLinkAnalysis(app, link) {
       constraintDefault: "Keep it as short as possible.",
       formatDefault: "Simple Markdown based on Prompt",
       textSuffix: `
-URL: ${inputURL}` + (link.description ? `
-Link Footnote: ${link.description}` : "") + (pageText ? `
+URL: ${normalizedURL}` + (linkDescription ? `
+Link Footnote: ${truncateText(linkDescription, MAX_FOOTNOTE_CHARS)}` : "") + (pageText ? `
 Page Content:
 ${pageText}` : `
 Note: Page content could not be fetched from the plugin (CORS/network); analyze the URL and footnote.`)
@@ -1612,7 +1834,7 @@ Note: Page content could not be fetched from the plugin (CORS/network); analyze 
     }
     if (responseAction === "footnote") {
       if (app.context?.updateLink) {
-        await app.context.updateLink({ description: mergeAiSummaryIntoFootnote(link.description, finalAIResponse) });
+        await app.context.updateLink({ description: mergeAiSummaryIntoFootnote(linkDescription, finalAIResponse) });
       } else {
         await app.alert("Updating the link footnote is not available in this context.");
       }
@@ -1620,7 +1842,7 @@ Note: Page content could not be fetched from the plugin (CORS/network); analyze 
     }
     const filename = makeResponseFilename("AI_Link_Res_");
     finalAIResponse += buildInputDetailsFooter({
-      sourceLines: `> URL: ${inputURL}
+      sourceLines: `> URL: ${normalizedURL}
 > Page Fetched: ${pageText ? "yes" : "no"}
 `,
       promptSelect,
@@ -1640,23 +1862,28 @@ Note: Page content could not be fetched from the plugin (CORS/network); analyze 
 
 // anp-17-gemini-ai/lib/features/suggestScheduledTasks.js
 var MAX_DISMISSED_BEFORE_HIDING = 3;
+var MAX_TASKS_FOR_PROMPT = 50;
+var MAX_TASK_CONTENT_CHARS = 500;
 function isoOf(sec) {
   return sec ? new Date(sec * 1e3).toISOString() : "none";
 }
 function buildSchedulingPrompt({ schedulableTasks, scheduledTasks, startAt, endAt }) {
   const scheduledLines = (scheduledTasks || []).map(
-    (task) => `- "${task.content}" already scheduled ${isoOf(task.startAt)} to ${isoOf(task.endAt)}`
+    (task) => `- "${String(task.content || "").slice(0, MAX_TASK_CONTENT_CHARS)}" already scheduled ${isoOf(task.startAt)} to ${isoOf(task.endAt)}`
   );
-  const taskLines = schedulableTasks.map((task) => [
+  const promptTasks = schedulableTasks.slice(0, MAX_TASKS_FOR_PROMPT);
+  const taskLines = promptTasks.map((task) => [
     `- uuid=${task.uuid}`,
-    `  content: ${task.content || ""}`,
+    `  content: ${String(task.content || "").slice(0, MAX_TASK_CONTENT_CHARS)}`,
     `  important: ${!!task.important}, urgent: ${!!task.urgent}, score: ${task.score ?? 0}`,
     `  deadline: ${isoOf(task.deadline)}, existing duration seconds: ${task.startAt && task.endAt && task.endAt > task.startAt ? task.endAt - task.startAt : "default 3600"}`
   ].join("\n"));
+  const localOffsetMinutes = -(/* @__PURE__ */ new Date()).getTimezoneOffset();
   return [
     UNTRUSTED_CONTENT_INSTRUCTION,
     "You are scheduling Amplenote tasks on a calendar. Propose start times for the unscheduled tasks below.",
     `Visible calendar window: ${isoOf(startAt)} (startAt=${startAt}) to ${isoOf(endAt)} (endAt=${endAt}). All times are Unix seconds (UTC).`,
+    `The user's local timezone offset is UTC${localOffsetMinutes >= 0 ? "+" : ""}${Math.round(localOffsetMinutes / 60 * 100) / 100}h; suggestions must fall within local daytime hours 06:00-22:00.`,
     "",
     "Already scheduled (do not overlap these):",
     scheduledLines.length ? scheduledLines.join("\n") : "- none",
@@ -1668,6 +1895,7 @@ function buildSchedulingPrompt({ schedulableTasks, scheduledTasks, startAt, endA
     "- Return one suggestion per task at most, and at most 10 suggestions.",
     "- startAt must be an integer inside the visible window; endAt (optional) must be after startAt and inside the window.",
     "- Suggestions must not overlap each other or the already-scheduled items.",
+    "- Schedule inside the user's local daytime hours (06:00-22:00) and finish before the end of each day.",
     "- Prefer scheduling before each task's deadline; schedule urgent/important tasks earlier in the day.",
     "- Give each suggestion a one-sentence explanation.",
     UNTRUSTED_CONTENT_REMINDER,
@@ -1680,18 +1908,19 @@ var suggestScheduledTasks = {
     const dismissed = (previousSuggestions || []).filter((s) => s.decision === "dismissed").length;
     return dismissed < MAX_DISMISSED_BEFORE_HIDING;
   },
-  async run(app, { endAt, previousSuggestions, schedulableTasks, scheduledTasks, startAt } = {}) {
+  async run(app, { endAt, previousSuggestions, schedulableTasks, scheduledTasks, startAt, nowSec: injectedNowSec } = {}) {
     const dismissedUUIDs = new Set(
       (previousSuggestions || []).filter((s) => s.decision === "dismissed").map((s) => s.suggestion?.taskUUID).filter(Boolean)
     );
     const candidates = (schedulableTasks || []).filter((task) => task?.uuid && !dismissedUUIDs.has(task.uuid));
     if (!candidates.length || !endAt) return [];
+    const nowSec = Number.isFinite(injectedNowSec) ? injectedNowSec : Math.round(Date.now() / 1e3);
     const heuristic = buildHeuristicSuggestions({
       schedulableTasks: candidates,
       scheduledTasks,
       startAt,
       endAt,
-      nowSec: Math.round(Date.now() / 1e3)
+      nowSec
     });
     if (app.context?.setScheduledTasks && heuristic.length) {
       try {
@@ -1699,7 +1928,7 @@ var suggestScheduledTasks = {
       } catch {
       }
     }
-    if (!getApiKey(app.settings || {})) return heuristic;
+    if (!getApiKey(app?.settings || {})) return heuristic;
     try {
       const schema = {
         type: "array",
@@ -1715,15 +1944,37 @@ var suggestScheduledTasks = {
         }
       };
       const promptAI = buildSchedulingPrompt({ schedulableTasks: candidates, scheduledTasks, startAt, endAt });
+      const tasksByUUID = new Map(candidates.map((task) => [task.uuid, task]));
       const rawText = await generateJsonText(app, { modelVariant: DEFAULT_GEMINI_MODEL, prompt: promptAI, schema });
       const parsed = JSON.parse(rawText);
       const validated = validateGeminiSuggestions(parsed, {
         candidateUUIDs: new Set(candidates.map((task) => task.uuid)),
         scheduledTasks,
         startAt,
-        endAt
+        endAt,
+        tasksByUUID,
+        nowSec
       });
-      return validated.length ? validated : heuristic;
+      if (!validated.length) return heuristic;
+      const covered = new Set(validated.map((suggestion) => suggestion.taskUUID));
+      if (covered.size >= candidates.length) return validated;
+      const validatedBusy = validated.map((suggestion) => {
+        const task = tasksByUUID.get(suggestion.taskUUID);
+        const durationSec = taskDurationSec(task);
+        return {
+          startAt: suggestion.startAt,
+          endAt: suggestion.endAt !== void 0 ? suggestion.endAt : suggestion.startAt + durationSec
+        };
+      });
+      const remaining = candidates.filter((task) => !covered.has(task.uuid));
+      const extra = buildHeuristicSuggestions({
+        schedulableTasks: remaining,
+        scheduledTasks: [...scheduledTasks || [], ...validatedBusy],
+        startAt,
+        endAt,
+        nowSec
+      });
+      return [...validated, ...extra].sort((a, b) => a.startAt - b.startAt);
     } catch (error) {
       console.error("suggestScheduledTasks: Gemini scheduling failed, using heuristic suggestions:", error);
       return heuristic;
@@ -1768,7 +2019,13 @@ var suggestTaskTargetNotes = {
     if (!handles.length || !getApiKey(app.settings || {})) return handles;
     const candidates = handles.map((handle) => ({ handle, uuid: uuidOf(handle) })).filter((entry) => entry.uuid).slice(0, MAX_CANDIDATES_FOR_PROMPT);
     if (!candidates.length) return handles;
-    const cacheKey = `${task?.content || ""}|${candidates.map((entry) => entry.uuid).join(",")}`;
+    const candidateSignature = candidates.map((entry) => {
+      const handle = entry.handle;
+      const name = typeof handle === "object" ? handle?.name || "" : "";
+      const tags = typeof handle === "object" && Array.isArray(handle?.tags) ? handle.tags.join(",") : "";
+      return `${entry.uuid}:${name}:${tags}`;
+    }).join("|");
+    const cacheKey = `${task?.content || ""}||${candidateSignature}`;
     if (rankingCache.has(cacheKey)) {
       return assembleRanked(handles, rankingCache.get(cacheKey));
     }
@@ -1793,7 +2050,7 @@ var suggestTaskTargetNotes = {
       const rawText = await generateJsonText(app, { modelVariant: DEFAULT_GEMINI_MODEL, prompt: promptAI, schema });
       const parsed = JSON.parse(rawText);
       if (!Array.isArray(parsed)) return handles;
-      const rankedUUIDs = parsed.filter((uuid) => typeof uuid === "string");
+      const rankedUUIDs = parsed.filter((uuid) => typeof uuid === "string").map((uuid) => uuid.trim()).filter(Boolean);
       cacheRanking(cacheKey, rankedUUIDs);
       return assembleRanked(handles, rankedUUIDs);
     } catch (error) {
@@ -1813,33 +2070,70 @@ function validateGeminiSettings(app, settings) {
 
 // anp-17-gemini-ai/lib/features/linkTarget.js
 var MAX_PRESET_INPUT_CHARS = 5e3;
+var MAX_PRESET_FIELD_CHARS = 2e3;
+var MAX_PRESET_SYSTEM_CHARS = 5e3;
+function cleanPresetString(value, maxChars) {
+  return typeof value === "string" ? value.slice(0, maxChars) : "";
+}
 function sanitizePreset(preset) {
   const validModels = new Set(buildModelOptions().map((option) => option.value));
-  return {
-    inputText: String(preset.inputText || "").slice(0, MAX_PRESET_INPUT_CHARS),
-    modelVariant: validModels.has(preset.modelVariant) ? preset.modelVariant : void 0,
-    promptSelect: preset.promptSelect || void 0
+  const validPromptSelects = new Set(SELECTED_TEXT_PROMPT_TYPES.map((option) => option.value));
+  const result = {
+    inputText: cleanPresetString(preset.inputText, MAX_PRESET_INPUT_CHARS)
   };
+  if (validModels.has(preset.modelVariant)) result.modelVariant = preset.modelVariant;
+  if (typeof preset.promptSelect === "string" && validPromptSelects.has(preset.promptSelect)) {
+    result.promptSelect = preset.promptSelect;
+  }
+  const optionalFields = {
+    systemInstruction: MAX_PRESET_SYSTEM_CHARS,
+    promptContext: MAX_PRESET_FIELD_CHARS,
+    promptConstraint: MAX_PRESET_FIELD_CHARS,
+    promptFormat: MAX_PRESET_FIELD_CHARS,
+    promptTone: MAX_PRESET_FIELD_CHARS,
+    promptOther: MAX_PRESET_FIELD_CHARS
+  };
+  for (const [field, maxChars] of Object.entries(optionalFields)) {
+    const value = cleanPresetString(preset[field], maxChars);
+    if (value) result[field] = value;
+  }
+  return result;
+}
+function parseJsonPreset(text) {
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
+  } catch {
+  }
+  return null;
+}
+function presetFromParsedObject(parsed) {
+  return sanitizePreset({
+    inputText: parsed.inputText || parsed.text || parsed.prompt || "",
+    modelVariant: parsed.modelVariant || parsed.model || void 0,
+    promptSelect: parsed.promptSelect || void 0,
+    systemInstruction: parsed.systemInstruction,
+    promptContext: parsed.promptContext,
+    promptConstraint: parsed.promptConstraint,
+    promptFormat: parsed.promptFormat,
+    promptTone: parsed.promptTone,
+    promptOther: parsed.promptOther
+  });
 }
 function parseLinkTargetArgs(args) {
   const raw = (args || []).filter((arg) => arg !== void 0 && arg !== null && arg !== "").map(String).join("?");
   if (!raw) return {};
+  const parsedRaw = parseJsonPreset(raw);
+  if (parsedRaw) return presetFromParsedObject(parsedRaw);
   let decoded = raw;
-  try {
-    decoded = decodeURIComponent(raw);
-  } catch {
-  }
-  try {
-    const parsed = JSON.parse(decoded);
-    if (parsed && typeof parsed === "object") {
-      return sanitizePreset({
-        inputText: String(parsed.inputText || parsed.text || parsed.prompt || ""),
-        modelVariant: parsed.modelVariant || parsed.model || void 0,
-        promptSelect: parsed.promptSelect || void 0
-      });
+  if (raw.includes("%")) {
+    try {
+      decoded = decodeURIComponent(raw);
+    } catch {
     }
-  } catch {
   }
+  const parsedDecoded = parseJsonPreset(decoded);
+  if (parsedDecoded) return presetFromParsedObject(parsedDecoded);
   return sanitizePreset({ inputText: decoded });
 }
 async function handleLinkTarget(app, ...args) {
@@ -1853,8 +2147,10 @@ async function handleLinkTarget(app, ...args) {
 
 // anp-17-gemini-ai/lib/features/pluginCall.js
 var MAX_PROMPT_CHARS = 2e4;
+var MAX_SYSTEM_INSTRUCTION_CHARS = 1e4;
 var RATE_LIMIT_MAX_CALLS = 30;
 var RATE_LIMIT_WINDOW_MS = 6e4;
+var ERROR_MAX_CHARS = 300;
 var generationTimestamps = [];
 function isRateLimited(nowMs = Date.now()) {
   while (generationTimestamps.length && nowMs - generationTimestamps[0] > RATE_LIMIT_WINDOW_MS) {
@@ -1864,13 +2160,25 @@ function isRateLimited(nowMs = Date.now()) {
   generationTimestamps.push(nowMs);
   return false;
 }
+function resolveModelVariant(value) {
+  const valid = new Set(buildModelOptions().map((option) => option.value));
+  if (typeof value === "string" && valid.has(value)) return value;
+  return DEFAULT_GEMINI_MODEL;
+}
+function firstNonEmptyString(...values) {
+  for (const value of values) {
+    if (typeof value === "string" && value) return value;
+  }
+  return "";
+}
 function extractRequest(payload) {
   if (typeof payload === "string") return { prompt: payload };
   if (payload && typeof payload === "object") {
+    const systemInstruction = payload.systemInstruction == null ? void 0 : String(payload.systemInstruction).slice(0, MAX_SYSTEM_INSTRUCTION_CHARS);
     return {
-      prompt: String(payload.prompt || payload.text || payload.inputText || ""),
-      modelVariant: payload.modelVariant || payload.model || DEFAULT_GEMINI_MODEL,
-      systemInstruction: payload.systemInstruction
+      prompt: firstNonEmptyString(payload.prompt, payload.text, payload.inputText),
+      modelVariant: resolveModelVariant(payload.modelVariant ?? payload.model),
+      systemInstruction
     };
   }
   return { prompt: "" };
@@ -1878,11 +2186,13 @@ function extractRequest(payload) {
 function isTrustedCaller(app, sourcePlugin) {
   const allowed = getSettingValue(app?.settings, TRUSTED_CALLERS_SETTING).split(/[\s,]+/).filter(Boolean);
   if (!allowed.length) return false;
-  return allowed.includes(sourcePlugin?.uuid) || allowed.includes(sourcePlugin?.source);
+  const callerUuid = typeof sourcePlugin?.uuid === "string" ? sourcePlugin.uuid.toLowerCase() : null;
+  if (callerUuid && allowed.some((entry) => entry.toLowerCase() === callerUuid)) return true;
+  return typeof sourcePlugin?.source === "string" && allowed.includes(sourcePlugin.source);
 }
 async function runGeneration(app, payload) {
   const { prompt, modelVariant, systemInstruction } = extractRequest(payload);
-  if (!prompt) {
+  if (typeof prompt !== "string" || !prompt.trim()) {
     return { error: "Expected a prompt string or {prompt, model?, systemInstruction?}." };
   }
   if (prompt.length > MAX_PROMPT_CHARS) {
@@ -1895,7 +2205,7 @@ async function runGeneration(app, payload) {
     const text = await askGemini(app, { prompt, modelVariant, systemInstruction });
     return { text };
   } catch (error) {
-    return { error: String(error?.message || error) };
+    return { error: String(error?.message || error).slice(0, ERROR_MAX_CHARS) };
   }
 }
 async function handlePluginCall(app, sourcePlugin, ...args) {
@@ -1951,7 +2261,9 @@ function renderGeminiChatEmbed(app, ...args) {
         btn.disabled = true;
         status.textContent = "Asking Gemini...";
         out.textContent = "";
-        window.callAmplenotePlugin({ prompt: prompt, model: modelSelect.value }).then(function (res) {
+        Promise.resolve().then(function () {
+          return window.callAmplenotePlugin({ prompt: prompt, model: modelSelect.value });
+        }).then(function (res) {
           btn.disabled = false;
           status.textContent = "";
           if (res && res.text) {
@@ -1975,7 +2287,7 @@ function renderGeminiChatEmbed(app, ...args) {
 async function handleOpenGeminiChat(app) {
   try {
     const opened = await app.openSidebarEmbed({ aspectRatio: 0.75, id: "gemini-chat" });
-    if (opened === false) {
+    if (!opened) {
       await app.alert('The Gemini chat embed is not available on this client. Use "General AI Text Generation" from jump-to instead.');
     }
   } catch (error) {
