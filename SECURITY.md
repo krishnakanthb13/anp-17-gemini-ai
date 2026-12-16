@@ -1,4 +1,39 @@
 # Security Audit — anp-17-gemini-ai
+**Date**: 2026-12-16 (audit remediation pass — see `ds.md` for the full findings list)
+**Auditor**: Agent
+
+Scope: `gemini-ai.js`, `lib/` (29 files), `test/`, `build/gemini-ai.compiled.js`. Follow-up to the audit findings recorded in `ds.md`: correctness defects, edge cases, validation gaps, and hardening improvements were fixed; tests grew from 200 to 252 across the same 22 suites (all passing); ESLint clean; bundle rebuilt (`node esbuild.js 17`).
+
+## Summary
+| Severity  | Count |
+|-----------|-------|
+| 🔴 Critical | 0 |
+| 🟡 Warning  | 3 |
+| 🟢 Passed   | 17 |
+
+## Findings
+
+### 🔴 Critical
+- None found.
+
+### 🟡 Warning
+- **Prompt injection — HARDENED, residual.** Sandwich guard/reminder remains a model-level instruction, not a guarantee; dialog review + code validation remain primary. Content sent to the model is now size-capped (notes/selection/multi-note/footnotes/OCR/scheduling backlog) to limit prompt-stuffing surface.
+- **Private-network fetching — HARDENED, residual.** Predicate now also blocks trailing-dot hosts (`localhost.`, `127.0.0.1.`), IPv4-mapped IPv6 (`::ffff:*`), unspecified/expanded-loopback IPv6, multicast IPv6, CGNAT `100.64/10`, benchmark `198.18/15`, `192.0.0.0/24`, and `>=224` reserved/multicast IPv4. Direct HTTPS HTTP errors are no longer masked by a proxy retry. Residual: DNS rebinding (public name resolving to a private IP with valid cert) cannot be excluded client-side; browser Private-Network-Access also applies.
+- **Third-party transmission — ACCEPTED by design.** Content/images go to Google Gemini with the user's key; not code-fixable without removing the feature.
+
+### 🟢 Passed
+- No third-party code execution; no hardcoded secrets; no `eval`/`Function`/`innerHTML`/`document.write` (source + rebuilt bundle re-checked).
+- `webFetch`: private/credential/lookup-bypass URLs blocked pre-fetch; HTTPS-only direct fetches; streamed byte caps with reader cancellation on overflow/error; magic-byte MIME sniffing + generic `application/octet-stream` extension fallback + HTML-body rejection; `avif` inconsistency removed.
+- Prompt-injection guard intact on all content-bearing prompts; headless `onPluginCall` still deny-by-default with 20k prompt + **10k systemInstruction** caps, 30/min limiter, **model-id allowlist (default fallback)**, case-insensitive UUID matching, whitespace-prompt rejection, 300-char error cap.
+- `linkTarget`: model + **promptSelect** allowlists, 5k input / 2k fields / 5k systemInstruction caps; already-decoded JSON no longer double-decoded; JSON arrays fall back to plain text.
+- Machine outputs without a dialog validated: scheduling rejects duplicates, reserves task durations when `endAt` is omitted, validates integer starts, window, local daytime, deadlines and overlaps; partial Gemini results merged only with non-overlapping heuristic slots; ranking cache keyed by candidate metadata.
+- Every note-writing AI output still requires explicit user action; `saveAiResponse` pre-checks the 100k note-content limit before creating a note; handlers (`selectedText`/`insertPrompt` included) all run under outer `try/catch`; alert promises are rejection-safe.
+- Re-run `plugin://` links percent-encode Markdown-unsafe `! ' ( ) *`; optional preset fields preserve the original dialog request within caps.
+- `npm audit`: 0 critical / 0 high (root build-time dev deps; not shipped).
+
+---
+
+# Security Audit — anp-17-gemini-ai
 **Date**: 2026-12-15 (warning-reduction pass)
 **Auditor**: Agent
 

@@ -40,7 +40,7 @@ The user is trusted — it's their key, their notes, their invocation. Everythin
 
 ### 1.7 Standardize the Boring Parts
 
-Model catalogs, safety settings, report tags, error wording: these should not be reinvented per plugin. This plugin shares its model list (including legacy-flag filtering and the Flash Lite default), safety categories, and `-reports/-gemini-ai` tagging convention with anp-30-quotes. Standardization is what makes a model retirement a one-line catalog change instead of an eleven-handler edit — the original file repeated its model list in every handler, and we paid for that duplication when the 2.5 models retired underneath it.
+Model catalogs, safety settings, report tags, error wording: these should not be reinvented per plugin. This plugin shares its model list (including legacy-flag filtering, capability flags, and the Flash Lite default), safety categories, and `-reports/-gemini-ai` tagging convention with anp-30-quotes. Standardization is what makes a model retirement a one-line catalog change instead of an eleven-handler edit — the original file repeated its model list in every handler, and we paid for that duplication when the 2.5 models retired underneath it. Capability flags also keep feature-incompatible choices out of pickers (Gemma for grounding/JSON schema) instead of letting a selection fail upstream after submission.
 
 ### 1.8 Accepted Risks Are Documented Choices
 
