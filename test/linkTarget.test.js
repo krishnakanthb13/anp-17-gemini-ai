@@ -59,6 +59,36 @@ describe("parseLinkTargetArgs — Regression (preset sanitization)", () => {
     const out = parseLinkTargetArgs([encodeURIComponent(JSON.stringify({ inputText: "hi", modelVariant: "gemini-2.5-flash-lite" }))]);
     expect(out.modelVariant).toBeUndefined();
   });
+
+  it("drops promptSelect values that are not in the allowlist", () => {
+    const out = parseLinkTargetArgs([encodeURIComponent(JSON.stringify({ inputText: "hi", promptSelect: "Evil prompt" }))]);
+    expect(out.promptSelect).toBeUndefined();
+    const out2 = parseLinkTargetArgs([encodeURIComponent(JSON.stringify({ inputText: "hi", promptSelect: "Rephrase this text" }))]);
+    expect(out2.promptSelect).toBe("Rephrase this text");
+  });
+
+  it("preserves and caps optional preset fields", () => {
+    const out = parseLinkTargetArgs([encodeURIComponent(JSON.stringify({
+      inputText: "hi",
+      systemInstruction: "s".repeat(6000),
+      promptContext: "c".repeat(3000),
+      promptFormat: "bullets"
+    }))]);
+    expect(out.systemInstruction).toHaveLength(5000);
+    expect(out.promptContext).toHaveLength(2000);
+    expect(out.promptFormat).toBe("bullets");
+  });
+
+  it("accepts an already-decoded JSON query without double-decoding percent text", () => {
+    const rawJson = JSON.stringify({ inputText: "100%20literal" });
+    const out = parseLinkTargetArgs([rawJson]);
+    expect(out.inputText).toBe("100%20literal");
+  });
+
+  it("treats a JSON array as plain text rather than a preset object", () => {
+    const out = parseLinkTargetArgs([encodeURIComponent(JSON.stringify([1, 2]))]);
+    expect(out.inputText).toBe("[1,2]");
+  });
 });
 
 describe("handleLinkTarget — Happy Path + Edge Cases", () => {

@@ -49,6 +49,34 @@ describe("handlePluginCall — Regression (deny-by-default allowlist)", () => {
     const out = await handlePluginCall(app, { uuid: "caller-1" }, {});
     expect(out.error).toContain("Expected a prompt");
   });
+
+  it("rejects whitespace-only prompts", async () => {
+    const fetchMock = stubGemini("X");
+    const app = { settings: { ...KEY, "Trusted Plugin Callers": "caller-1" } };
+    const out = await handlePluginCall(app, { uuid: "caller-1" }, "   \n  ");
+    expect(out.error).toContain("Expected a prompt");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("matches caller UUIDs case-insensitively", async () => {
+    stubGemini("ok");
+    const app = { settings: { ...KEY, "Trusted Plugin Callers": "CALLER-1" } };
+    expect(await handlePluginCall(app, { uuid: "caller-1" }, "hi")).toBe("ok");
+  });
+
+  it("falls back to the default model for unknown/legacy model ids and caps system instructions", async () => {
+    const fetchMock = stubGemini("ok");
+    const app = { settings: { ...KEY, "Trusted Plugin Callers": "caller-1" } };
+    await handlePluginCall(app, { uuid: "caller-1" }, {
+      prompt: "hi",
+      model: "evil-model",
+      systemInstruction: "s".repeat(20000)
+    });
+    const url = String(fetchMock.mock.calls[0][0]);
+    expect(url).toContain("/models/gemini-3.1-flash-lite:");
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.systemInstruction.parts[0].text).toHaveLength(10000);
+  });
 });
 
 describe("handleGeminiEmbedCall — Happy Path (own UI, not allowlist-gated)", () => {

@@ -9,7 +9,7 @@ function createMockApp(overrides = {}) {
     alert: jest.fn().mockResolvedValue(undefined),
     writeClipboardData: jest.fn().mockResolvedValue(undefined),
     createNote: jest.fn().mockResolvedValue("new-uuid"),
-    insertContent: jest.fn().mockResolvedValue(undefined),
+    insertNoteContent: jest.fn().mockResolvedValue(undefined),
     navigate: jest.fn().mockResolvedValue(undefined),
     context: {},
     ...overrides
@@ -57,7 +57,7 @@ describe("handleImageText — Happy Path (vision)", () => {
     expect(body.contents[0].parts[1].inlineData.mimeType).toBe("image/png");
     expect(body.contents[0].parts[0].text).toContain("Caption: a cat.");
     expect(body.contents[0].parts[0].text).toContain("OCR Text: OCR TEXT.");
-    const saved = app.insertContent.mock.calls[0][1];
+    const saved = app.insertNoteContent.mock.calls[0][1];
     expect(saved).toContain("A CAT IMAGE");
     expect(saved).toContain("Mode: Image sent to Gemini (vision)");
     expect(saved).toContain("> Image: https://images.amplenote.com/pic.png");
@@ -138,7 +138,7 @@ describe("handleLinkAnalysis — Happy Path (page fetched)", () => {
     expect(promptText).toContain("URL: https://example.com/article");
     expect(promptText).toContain("Link Footnote: user footnote text");
     expect(promptText).toContain("Fetched page body here.");
-    const saved = app.insertContent.mock.calls[0][1];
+    const saved = app.insertNoteContent.mock.calls[0][1];
     expect(saved).toContain("PAGE SUMMARY");
     expect(saved).toContain("> Page Fetched: yes");
   });
@@ -185,5 +185,32 @@ describe("handleLinkAnalysis — Edge Cases (fetch fails)", () => {
     await handleLinkAnalysis(app, LINK);
     expect(app.alert).toHaveBeenCalledWith(expect.stringContaining("cancelled"));
     expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it("rejects a non-http(s) URL before fetching or calling Gemini", async () => {
+    const app = createMockApp();
+    const badResult = ["javascript:alert(1)", "gemini-3.1-flash-lite", "Summarize this text", "", "", "", "", "", ""];
+    app.prompt.mockResolvedValue(badResult);
+    global.fetch = jest.fn();
+    await handleLinkAnalysis(app, LINK);
+    expect(app.alert).toHaveBeenCalledWith(expect.stringContaining("valid http(s) URL"));
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it("handles null href/description from the link object without printing null", async () => {
+    const app = createMockApp();
+    const nullLinkResult = ["", "gemini-3.1-flash-lite", "Obtain Title and Summarize the data in Website from the URL", "", "", "", "", "", ""];
+    app.prompt.mockResolvedValue(nullLinkResult);
+    app.alert.mockResolvedValue("copytxt");
+    global.fetch = jest.fn(async (url) => {
+      if (String(url).includes("generativelanguage.googleapis.com")) return geminiResponse("NO URL SUMMARY");
+      return failResponse();
+    });
+    await handleLinkAnalysis(app, { href: null, description: null });
+    expect(app.prompt.mock.calls[0][1].inputs[0].value).toBe("");
+    const promptText = JSON.parse(global.fetch.mock.calls.find((c) => String(c[0]).includes("generativelanguage"))[1].body)
+      .contents[0].parts[0].text;
+    expect(promptText).not.toContain("null");
+    expect(promptText).toContain("could not be fetched");
   });
 });

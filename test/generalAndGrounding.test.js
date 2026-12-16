@@ -9,7 +9,7 @@ function createMockApp(overrides = {}) {
     alert: jest.fn().mockResolvedValue(undefined),
     writeClipboardData: jest.fn().mockResolvedValue(undefined),
     createNote: jest.fn().mockResolvedValue("new-uuid"),
-    insertContent: jest.fn().mockResolvedValue(undefined),
+    insertNoteContent: jest.fn().mockResolvedValue(undefined),
     navigate: jest.fn().mockResolvedValue(undefined),
     context: {},
     ...overrides
@@ -41,6 +41,15 @@ describe("buildRerunLink — Happy Path + Edge Cases", () => {
     expect(buildRerunLink("", { inputText: "x" })).toBe("");
     expect(buildRerunLink(undefined, { inputText: "x" })).toBe("");
   });
+
+  it("percent-encodes parentheses so the Markdown link is not broken", () => {
+    const link = buildRerunLink("plug-1", { inputText: "Cost (USD) estimate", modelVariant: "gemini-3.1-flash-lite" });
+    expect(link).toContain("%28");
+    expect(link).toContain("%29");
+    expect(link.trimEnd().endsWith(")")).toBe(true);
+    const query = link.split("?")[1].replace(/\)$/, "");
+    expect(decodeURIComponent(query)).toContain("Cost (USD) estimate");
+  });
 });
 
 describe("handleGeneralText — Happy Path", () => {
@@ -70,6 +79,52 @@ describe("handleGeneralText — Happy Path", () => {
     expect(decodeURIComponent(saved)).toContain("tell me about Amplenote");
   });
 
+  it("re-run link preserves system/context/constraint/format/tone/additional fields", async () => {
+    const app = createMockApp({ context: { pluginUUID: "plug-9" } });
+    app.prompt.mockResolvedValue([
+      "tell me about Amplenote", "gemini-3.1-flash-lite", "Summarize this text",
+      "sys instruction", "ctx", "short", "bullets", "formal", "examples"
+    ]);
+    app.alert.mockResolvedValue("copytxt");
+    stubGemini("GENERAL AI");
+    await handleGeneralText(app);
+    const saved = app.writeClipboardData.mock.calls[0][0];
+    const query = saved.split("plugin://plug-9?")[1].split(")")[0];
+    const preset = JSON.parse(decodeURIComponent(query));
+    expect(preset).toMatchObject({
+      systemInstruction: "sys instruction", promptContext: "ctx", promptConstraint: "short",
+      promptFormat: "bullets", promptTone: "formal", promptOther: "examples"
+    });
+  });
+
+  it("prefills the extended dialog fields from a preset", async () => {
+    const app = createMockApp();
+    app.prompt.mockResolvedValue(GENERAL_RESULT);
+    app.alert.mockResolvedValue("copytxt");
+    stubGemini("GENERAL AI");
+    await handleGeneralText(app, {
+      inputText: "t", promptSelect: "Summarize this text",
+      systemInstruction: "be brief", promptContext: "ctx", promptConstraint: "short",
+      promptFormat: "bullets", promptTone: "formal", promptOther: "examples"
+    });
+    const inputs = app.prompt.mock.calls[0][1].inputs;
+    expect(inputs[3].value).toBe("be brief");
+    expect(inputs[4].value).toBe("ctx");
+    expect(inputs[5].value).toBe("short");
+    expect(inputs[6].value).toBe("bullets");
+    expect(inputs[7].value).toBe("formal");
+    expect(inputs[8].value).toBe("examples");
+  });
+
+  it("alerts and skips Gemini when the submitted input is blank", async () => {
+    const app = createMockApp();
+    app.prompt.mockResolvedValue(["   ", "gemini-3.1-flash-lite", "Summarize this text", "", "", "", "", "", ""]);
+    global.fetch = jest.fn();
+    await handleGeneralText(app);
+    expect(app.alert).toHaveBeenCalledWith(expect.stringContaining("enter some text"));
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
   it("cancel alerts and skips Gemini", async () => {
     const app = createMockApp();
     app.prompt.mockResolvedValue(null);
@@ -93,6 +148,18 @@ describe("handleGroundingSearch — Happy Path + Regression", () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
+  it("grounding model picker excludes models without grounding support (Gemma)", async () => {
+    const app = createMockApp();
+    app.prompt.mockResolvedValueOnce("Yes").mockResolvedValueOnce(GROUNDING_RESULT);
+    app.alert.mockResolvedValue("copytxt");
+    stubGemini("GROUNDED");
+    await handleGroundingSearch(app);
+    const modelField = app.prompt.mock.calls[1][1].inputs[1];
+    const ids = modelField.options.map((o) => o.value);
+    expect(ids).toContain("gemini-3.1-flash-lite");
+    expect(ids).not.toContain("gemma-4-31b-it");
+  });
+
   it("includes the collected fields in the prompt (regression: fields were ignored)", async () => {
     const app = createMockApp();
     app.prompt.mockResolvedValueOnce("Yes").mockResolvedValueOnce(GROUNDING_RESULT);
@@ -112,7 +179,7 @@ describe("handleGroundingSearch — Happy Path + Regression", () => {
     app.alert.mockResolvedValue("newnote");
     stubGemini("GROUNDED ANSWER", { groundingMetadata: { webSearchQueries: ["q1", "q2"] } });
     await handleGroundingSearch(app);
-    const saved = app.insertContent.mock.calls[0][1];
+    const saved = app.insertNoteContent.mock.calls[0][1];
     expect(saved).toContain("GROUNDED ANSWER");
     expect(saved).toContain("Grounding Searches: q1, q2");
     expect(saved).not.toContain("[object Object]");

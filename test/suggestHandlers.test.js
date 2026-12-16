@@ -4,7 +4,7 @@ import { suggestTaskTargetNotes } from "../lib/features/suggestTaskTargetNotes.j
 
 const sec = (d) => Math.round(d.getTime() / 1000);
 const at = (day, h = 0, min = 0) => sec(new Date(2026, 11, day, h, min, 0));
-const WINDOW = { startAt: at(14), endAt: at(17) };
+const WINDOW = { startAt: at(14), endAt: at(17), nowSec: at(14, 8) };
 const KEY_SETTINGS = { "Gemini API Key": "test-key" };
 
 function stubGeminiJson(payload) {
@@ -88,8 +88,20 @@ describe("suggestScheduledTasks.run — Gemini Path + Error Handling", () => {
     const out = await suggestScheduledTasks.run(app, {
       ...WINDOW, previousSuggestions: [], schedulableTasks: tasks, scheduledTasks: scheduled
     });
-    expect(out).toHaveLength(1);
-    expect(out[0]).toMatchObject({ taskUUID: "t1", geminiSuggestion: true, explanation: "morning slot" });
+    expect(out).toHaveLength(2);
+    expect(out.find((s) => s.taskUUID === "t1")).toMatchObject({ geminiSuggestion: true, explanation: "morning slot" });
+    // Partial Gemini result: t2 is filled by a non-overlapping heuristic suggestion.
+    expect(out.find((s) => s.taskUUID === "t2")).toMatchObject({ geminiSuggestion: false });
+  });
+
+  it("keeps heuristic fallback for all tasks when Gemini returns nothing valid", async () => {
+    const app = { settings: KEY_SETTINGS, context: {} };
+    stubGeminiJson([{ taskUUID: "ghost", startAt: at(14, 11) }]);
+    const out = await suggestScheduledTasks.run(app, {
+      ...WINDOW, previousSuggestions: [], schedulableTasks: tasks, scheduledTasks: scheduled
+    });
+    expect(out).toHaveLength(2);
+    expect(out.every((s) => s.geminiSuggestion === false)).toBe(true);
   });
 
   it("falls back to heuristic suggestions when Gemini fails", async () => {
@@ -148,5 +160,17 @@ describe("suggestTaskTargetNotes — Happy Path + Regression", () => {
     jest.spyOn(console, "error").mockImplementation(() => {});
     const out = await suggestTaskTargetNotes.run(keyApp(), { content: "a completely different task xyz" }, handles);
     expect(out).toBe(handles);
+  });
+
+  it("re-ranks when candidate names/tags change (cache key includes metadata)", async () => {
+    const fetchMock = stubGeminiJson(["n1", "n2"]);
+    const content = "task for cache metadata test zzz";
+    await suggestTaskTargetNotes.run(keyApp(), { content }, handles);
+    const renamed = [
+      { uuid: "n1", name: "Cats Renamed", tags: ["pets"] },
+      { uuid: "n2", name: "Work", tags: [] }
+    ];
+    await suggestTaskTargetNotes.run(keyApp(), { content }, renamed);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
