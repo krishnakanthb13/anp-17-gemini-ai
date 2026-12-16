@@ -76,6 +76,17 @@ describe("buildModelOptions — Edge Cases", () => {
       expect(Object.keys(o).sort()).toEqual(["label", "value"]);
     }
   });
+
+  it("filters by model capability (grounding/jsonSchema exclude Gemma)", () => {
+    const groundingIds = buildModelOptions("grounding").map((o) => o.value);
+    expect(groundingIds).toContain("gemini-3.1-flash-lite");
+    expect(groundingIds).not.toContain("gemma-4-31b-it");
+    const jsonIds = buildModelOptions("jsonSchema").map((o) => o.value);
+    expect(jsonIds).toContain("gemini-3.1-flash-lite");
+    expect(jsonIds).not.toContain("gemma-4-26b-it");
+    const allIds = buildModelOptions().map((o) => o.value);
+    expect(allIds).toContain("gemma-4-26b-it");
+  });
 });
 
 describe("connection constants — Happy Path", () => {

@@ -23,6 +23,11 @@ describe("cleanMarkdown — Edge Cases", () => {
   it("removes mark tags with attributes but keeps inner text", () => {
     expect(cleanMarkdown("<mark data-x=\"1\">keep me</mark>")).toBe("keep me");
   });
+
+  it("treats null/undefined input as empty instead of throwing", () => {
+    expect(cleanMarkdown(null)).toBe("");
+    expect(cleanMarkdown(undefined)).toBe("");
+  });
 });
 
 describe("mergeAiSummaryIntoFootnote — Happy Path", () => {
@@ -46,5 +51,16 @@ describe("mergeAiSummaryIntoFootnote — Regression", () => {
 
   it("trims summary whitespace", () => {
     expect(mergeAiSummaryIntoFootnote("x", "  padded  ")).toBe(`x\n\n${AI_SUMMARY_HEADING}\npadded`);
+  });
+
+  it("preserves headed user sections after the AI summary", () => {
+    const existing = `prior\n\n${AI_SUMMARY_HEADING}\nOLD\n\n### User Notes\ntrailing`;
+    const merged = mergeAiSummaryIntoFootnote(existing, "NEW");
+    expect(merged).toBe(`prior\n\n${AI_SUMMARY_HEADING}\nNEW\n\n### User Notes\ntrailing`);
+  });
+
+  it("only matches the heading as a full line (not a substring)", () => {
+    const existing = "prefix ### AI Summary extra\nkeep";
+    expect(mergeAiSummaryIntoFootnote(existing, "SUM")).toBe(`prefix ### AI Summary extra\nkeep\n\n${AI_SUMMARY_HEADING}\nSUM`);
   });
 });

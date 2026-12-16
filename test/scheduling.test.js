@@ -155,4 +155,62 @@ describe("validateGeminiSuggestions — Happy Path + Regression", () => {
     expect(out[0].explanation).toHaveLength(300);
     expect(validateGeminiSuggestions("not-an-array", { candidateUUIDs: candidates, scheduledTasks: [], ...WINDOW })).toEqual([]);
   });
+
+  it("rejects duplicate proposals for the same task", () => {
+    const out = validateGeminiSuggestions([
+      { taskUUID: "t1", startAt: at(14, 9), endAt: at(14, 10) },
+      { taskUUID: "t1", startAt: at(14, 11), endAt: at(14, 12) }
+    ], { candidateUUIDs: candidates, scheduledTasks: [], ...WINDOW });
+    expect(out).toHaveLength(1);
+    expect(out[0].startAt).toBe(at(14, 9));
+  });
+
+  it("reserves the task duration when endAt is omitted, preventing hidden overlaps", () => {
+    const out = validateGeminiSuggestions([
+      { taskUUID: "t1", startAt: at(14, 11) },
+      { taskUUID: "t2", startAt: at(14, 11, 30) }
+    ], { candidateUUIDs: candidates, scheduledTasks: [], ...WINDOW });
+    expect(out.map((s) => s.taskUUID)).toEqual(["t1"]);
+    expect(out[0].endAt).toBeUndefined();
+  });
+
+  it("rejects fractional, out-of-daytime, and pre-window suggestions", () => {
+    const out = validateGeminiSuggestions([
+      { taskUUID: "t1", startAt: at(14, 11) + 0.5 },
+      { taskUUID: "t1", startAt: at(14, 3) },
+      { taskUUID: "t1", startAt: at(14, 11) },
+      { taskUUID: "t2", startAt: at(14, 11, 30), endAt: at(14, 12, 30) }
+    ], { candidateUUIDs: candidates, scheduledTasks: [], startAt: at(14, 10), endAt: at(17) });
+    expect(out.map((s) => s.taskUUID)).toEqual(["t1"]);
+    expect(out[0].startAt).toBe(at(14, 11));
+
+    const noStart = validateGeminiSuggestions(
+      [{ taskUUID: "t1", startAt: at(14, 11) }],
+      { candidateUUIDs: candidates, scheduledTasks: [], endAt: at(17), nowSec: at(14, 12) }
+    );
+    expect(noStart).toEqual([]);
+  });
+
+  it("enforces task deadlines against Gemini proposals", () => {
+    const tasksByUUID = new Map([["t1", { uuid: "t1", deadline: at(14, 11) }]]);
+    const out = validateGeminiSuggestions([
+      { taskUUID: "t1", startAt: at(14, 11), endAt: at(14, 12) },
+      { taskUUID: "t1", startAt: at(14, 10), endAt: at(14, 11) }
+    ], { candidateUUIDs: candidates, scheduledTasks: [], ...WINDOW, tasksByUUID });
+    expect(out).toHaveLength(1);
+    expect(out[0].startAt).toBe(at(14, 10));
+  });
+});
+
+describe("buildHeuristicSuggestions — deadline regression", () => {
+  it("will not place a task after its deadline", () => {
+    const busy = [{ startAt: at(14, 8), endAt: at(14, 10) }];
+    const out = buildHeuristicSuggestions({
+      schedulableTasks: [{ uuid: "t1", content: "Deadline soon", deadline: at(14, 10) }],
+      scheduledTasks: busy,
+      ...WINDOW,
+      nowSec: at(14, 8)
+    });
+    expect(out).toEqual([]);
+  });
 });

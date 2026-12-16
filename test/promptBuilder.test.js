@@ -27,6 +27,12 @@ describe("buildModelField / buildPromptingTypeField — Happy Path", () => {
     const field = buildPromptingTypeField(opts, "a");
     expect(field).toEqual({ label: "Prompting Type", type: "select", options: opts, value: "a" });
   });
+
+  it("model field can filter options by capability", () => {
+    const field = buildModelField(DEFAULT_GEMINI_MODEL, "grounding");
+    expect(field.options.map((o) => o.value)).not.toContain("gemma-4-31b-it");
+    expect(field.value).toBe(DEFAULT_GEMINI_MODEL);
+  });
 });
 
 describe("buildStandardPrompt — Happy Path", () => {
@@ -77,6 +83,14 @@ describe("buildStandardPrompt — Regression (security pass)", () => {
     const without = buildStandardPrompt({ promptSelect: "Plan" });
     expect(without).toContain("Plan.\nContext:");
     expect(without).not.toContain("Energy Level");
+    const withNull = buildStandardPrompt({ promptSelect: "Plan", energyLevels: null });
+    expect(withNull).not.toContain("Energy Level: null");
+  });
+
+  it("coerces a missing prompting type to None instead of undefined", () => {
+    const out = buildStandardPrompt({});
+    expect(out).toContain("None.\nContext:");
+    expect(out).not.toContain("undefined");
   });
 });
 
