@@ -8,7 +8,7 @@ function createMockApp(overrides = {}) {
     alert: jest.fn().mockResolvedValue(undefined),
     writeClipboardData: jest.fn().mockResolvedValue(undefined),
     createNote: jest.fn().mockResolvedValue("new-uuid"),
-    insertContent: jest.fn().mockResolvedValue(undefined),
+    insertNoteContent: jest.fn().mockResolvedValue(undefined),
     navigate: jest.fn().mockResolvedValue(undefined),
     context: {},
     ...overrides
@@ -87,5 +87,13 @@ describe("handleInsertPrompt — Edge Cases", () => {
     expect(await handleInsertPrompt(app)).toBeNull();
     expect(app.writeClipboardData).not.toHaveBeenCalled();
     expect(app.createNote).not.toHaveBeenCalled();
+  });
+
+  it("prompt rejection is caught and returns null", async () => {
+    const app = createMockApp();
+    app.prompt.mockRejectedValue(new Error("dialog failed"));
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    expect(await handleInsertPrompt(app)).toBeNull();
+    expect(app.alert.mock.calls.some(([m]) => String(m).includes("dialog failed"))).toBe(true);
   });
 });

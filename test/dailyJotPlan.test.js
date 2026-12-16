@@ -41,8 +41,11 @@ describe("handleDailyJotPlan — Happy Path", () => {
     stubGemini("DAY PLAN");
     await handleDailyJotPlan(app, JOT);
     expect(app.filterNotes).not.toHaveBeenCalled();
-    expect(app.insertNoteContent).toHaveBeenCalledWith({ uuid: "jot-1" }, expect.stringContaining("DAY PLAN"));
-    expect(app.insertNoteContent.mock.calls[0][1]).toContain("**Gemini Ai: AI_2DaysJot_Res_");
+    expect(app.insertNoteContent).toHaveBeenCalledWith({ uuid: "jot-1" }, expect.stringContaining("DAY PLAN"), { atEnd: true });
+    const inserted = app.insertNoteContent.mock.calls[0][1];
+    expect(inserted).toContain("**Gemini Ai: AI_2DaysJot_Res_");
+    expect(inserted).toContain("**\n\nDAY PLAN");
+    expect(inserted).not.toContain("Expand to Read more: Input Details:");
   });
 
   it("New Note links into the Jot using the NEW note's uuid (regression: wrong-uuid link bug)", async () => {
@@ -52,10 +55,21 @@ describe("handleDailyJotPlan — Happy Path", () => {
     stubGemini("DAY PLAN");
     await handleDailyJotPlan(app, JOT);
     expect(app.createNote.mock.calls[0][0]).toMatch(/^AI_2DaysJot_Res_\d{6}_\d{6}$/);
+    expect(app.insertNoteContent).toHaveBeenCalledWith({ uuid: "new-uuid" }, expect.stringContaining("DAY PLAN"));
     const linkCall = app.insertNoteContent.mock.calls.find(([, content]) => String(content).includes("https://www.amplenote.com/notes/"));
     expect(linkCall[0]).toEqual({ uuid: "jot-1" });
     expect(linkCall[1]).toContain("https://www.amplenote.com/notes/new-uuid");
     expect(linkCall[1]).not.toContain("notes/jot-1");
+    expect(linkCall[2]).toEqual({ atEnd: true });
+  });
+
+  it("accepts a bare uuid string as the noteHandle shorthand", async () => {
+    const app = createMockApp();
+    app.prompt.mockResolvedValue(PROMPT_RESULT);
+    app.alert.mockResolvedValue("insert");
+    stubGemini("DAY PLAN");
+    await handleDailyJotPlan(app, "jot-string-uuid");
+    expect(app.insertNoteContent).toHaveBeenCalledWith({ uuid: "jot-string-uuid" }, expect.any(String), { atEnd: true });
   });
 
   it("prompt includes energy level and the current-time suffix", async () => {

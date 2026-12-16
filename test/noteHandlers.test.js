@@ -10,7 +10,7 @@ function createMockApp(overrides = {}) {
     getNoteContent: jest.fn(),
     writeClipboardData: jest.fn().mockResolvedValue(undefined),
     createNote: jest.fn().mockResolvedValue("new-uuid"),
-    insertContent: jest.fn().mockResolvedValue(undefined),
+    insertNoteContent: jest.fn().mockResolvedValue(undefined),
     navigate: jest.fn().mockResolvedValue(undefined),
     context: {},
     ...overrides
@@ -45,7 +45,7 @@ describe("handleNoteAnalysis — Happy Path", () => {
     expect(promptText).not.toContain("secret");
     expect(promptText).not.toContain("<mark>");
     expect(app.createNote.mock.calls[0][0]).toMatch(/^AI_Note_Res_\d{6}_\d{6}$/);
-    const saved = app.insertContent.mock.calls[0][1];
+    const saved = app.insertNoteContent.mock.calls[0][1];
     expect(saved).toContain("> Note: note-1");
   });
 
@@ -118,5 +118,15 @@ describe("handleMultiNote — Happy Path + Regression", () => {
     await handleMultiNote(app);
     expect(app.prompt).toHaveBeenCalledTimes(1);
     expect(app.getNoteContent).not.toHaveBeenCalled();
+  });
+
+  it("alerts and stops when no note slots were filled", async () => {
+    const app = createMockApp();
+    app.prompt.mockResolvedValueOnce([null, undefined, null]);
+    global.fetch = jest.fn();
+    await handleMultiNote(app);
+    expect(app.prompt).toHaveBeenCalledTimes(1);
+    expect(app.alert).toHaveBeenCalledWith(expect.stringContaining("No notes were selected"));
+    expect(global.fetch).not.toHaveBeenCalled();
   });
 });

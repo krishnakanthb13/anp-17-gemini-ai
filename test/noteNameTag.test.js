@@ -51,8 +51,59 @@ describe("handleNoteNameTag — Happy Path", () => {
 
     expect(app.setNoteName).toHaveBeenCalledWith(expect.objectContaining({ uuid: "target-1" }), "New Name");
     expect(app.addNoteTag).toHaveBeenCalledWith({ uuid: "target-1" }, "new/tag");
-    expect(app.alert.mock.calls.map((c) => c[0])).toContain("Note Name Updated");
-    expect(app.alert.mock.calls.map((c) => c[0])).toContain("Tag added");
+    const alerts = app.alert.mock.calls.map((c) => String(c[0]));
+    expect(alerts.some((m) => m.includes("Note Name Updated") && m.includes("Tag added"))).toBe(true);
+  });
+
+  it("nametagcontent and existtagcontent prompts include the note content", async () => {
+    const app = createMockApp();
+    app.prompt
+      .mockResolvedValueOnce(["gemini-3.1-flash-lite", "nametagcontent", "existtagcontent"])
+      .mockResolvedValueOnce(["New Name", "new/tag"]);
+    const fetchMock = stubGeminiJson('[{"name":"New Name","tag":"new/tag"}]');
+    await handleNoteNameTag(app, "target-1");
+    const promptText = JSON.parse(fetchMock.mock.calls[0][1].body).contents[0].parts[0].text;
+    expect(promptText).toContain("My note body content.");
+    expect(promptText).toContain("Alpha Note");
+    expect(promptText).toContain("Existing Tags:");
+  });
+
+  it("short-circuits without Gemini when both updates are Keep", async () => {
+    const app = createMockApp();
+    app.prompt.mockResolvedValueOnce(["gemini-3.1-flash-lite", "nothing", "nothing"]);
+    global.fetch = jest.fn();
+    await handleNoteNameTag(app, "target-1");
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(app.filterNotes).not.toHaveBeenCalled();
+    expect(app.alert).toHaveBeenCalledWith(expect.stringContaining("Nothing to update"));
+  });
+
+  it("handles a single requested field and a scalar decide result", async () => {
+    const app = createMockApp();
+    app.prompt
+      .mockResolvedValueOnce(["gemini-3.1-flash-lite", "content", "nothing"])
+      .mockResolvedValueOnce("Only Name");
+    stubGeminiJson('[{"name":"Only Name"}]');
+    await handleNoteNameTag(app, "target-1");
+    const decideInputs = app.prompt.mock.calls[1][1].inputs;
+    expect(decideInputs).toHaveLength(1);
+    expect(app.setNoteName).toHaveBeenCalledWith(expect.any(Object), "Only Name");
+  });
+
+  it("alerts cleanly when the note cannot be loaded", async () => {
+    const app = createMockApp({ findNote: jest.fn().mockResolvedValue(null) });
+    await handleNoteNameTag(app, "missing");
+    expect(app.alert).toHaveBeenCalledWith("Could not load that note.");
+    expect(app.prompt).not.toHaveBeenCalled();
+  });
+
+  it("alerts when the model returns no usable choices for the requested field", async () => {
+    const app = createMockApp();
+    app.prompt.mockResolvedValueOnce(["gemini-3.1-flash-lite", "content", "nothing"]);
+    stubGeminiJson('[{"tag":"ignored"}]');
+    await handleNoteNameTag(app, "target-1");
+    expect(app.prompt).toHaveBeenCalledTimes(1);
+    expect(app.alert).toHaveBeenCalledWith(expect.stringContaining("usable name or tag"));
   });
 
   it("content-based mode includes the cleaned note content in the prompt", async () => {
